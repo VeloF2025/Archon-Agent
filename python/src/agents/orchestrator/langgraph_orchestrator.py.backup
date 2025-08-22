@@ -1,0 +1,1138 @@
+"""
+LangGraph Orchestrator - Parallel Agent Execution System
+
+Implements sophisticated parallel execution patterns using LangGraph for:
+- Multi-agent workflow coordination
+- Conditional routing based on task complexity
+- State management across parallel executions
+- Error recovery and retry mechanisms
+- Performance monitoring and optimization
+"""
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Dict, List, Optional, Any, Union, Tuple, Callable
+from pathlib import Path
+
+from langgraph.graph import StateGraph
+from langgraph.checkpoint.memory import MemorySaver
+from pydantic import Field
+from pydantic_ai.messages import ModelMessage
+
+from ..common.enhanced_base import EnhancedBaseAgent
+from ..common.rag_router import RAGRouter, QueryType
+from ..product.comprehensive_product_agent import ComprehensiveProductAgent
+from ..builder.comprehensive_builder_agent import ComprehensiveBuilderAgent
+from ..security.comprehensive_security_agent import ComprehensiveSecurityAgent
+from ..testing.comprehensive_testing_agent import ComprehensiveTestingAgent
+from ..ux.comprehensive_ux_agent import ComprehensiveUXAgent
+from ..context.context_manager_agent import ContextManagerAgent, ContextQuery, ExtractionStrategy
+from ..workflows.structured_workflow_system import StructuredWorkflowSystem, WorkflowTemplate
+
+
+class TaskComplexity(Enum):
+    """Task complexity levels for routing decisions."""
+    SIMPLE = "simple"          # Single agent, <30 min
+    MODERATE = "moderate"      # 2-3 agents, parallel execution
+    COMPLEX = "complex"        # 4+ agents, sequential dependencies
+    ENTERPRISE = "enterprise"  # Full pipeline, all agents
+
+
+class ExecutionMode(Enum):
+    """Execution patterns for different scenarios."""
+    SEQUENTIAL = "sequential"      # One agent at a time
+    PARALLEL = "parallel"         # Independent agents simultaneously
+    PIPELINE = "pipeline"         # Sequential with data flow
+    CONDITIONAL = "conditional"    # Dynamic routing based on results
+    HYBRID = "hybrid"             # Mixed execution patterns
+
+
+@dataclass
+class AgentExecutionState:
+    """State for individual agent execution."""
+    agent_name: str
+    status: str = "pending"  # pending, running, completed, failed, skipped
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    input_data: Dict[str, Any] = field(default_factory=dict)
+    output_data: Dict[str, Any] = field(default_factory=dict)
+    error_info: Optional[str] = None
+    retry_count: int = 0
+    dependencies: List[str] = field(default_factory=list)
+    performance_metrics: Dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class WorkflowState:
+    """Global workflow state across all agents."""
+    workflow_id: str
+    project_id: str
+    task_description: str
+    complexity: TaskComplexity
+    execution_mode: ExecutionMode
+    agent_states: Dict[str, AgentExecutionState] = field(default_factory=dict)
+    global_context: Dict[str, Any] = field(default_factory=dict)
+    checkpoints: List[Dict[str, Any]] = field(default_factory=list)
+    error_recovery_attempts: int = 0
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    overall_status: str = "pending"
+
+
+@dataclass
+class PreFlightCheck:
+    """Pre-flight check inspired by Agent-OS."""
+    name: str
+    description: str
+    validator: Callable
+    required: bool = True
+    error_message: str = ""
+
+
+@dataclass
+class PostFlightCheck:
+    """Post-flight check inspired by Agent-OS."""
+    name: str
+    description: str
+    validator: Callable
+    cleanup_action: Optional[Callable] = None
+    error_message: str = ""
+
+
+@dataclass
+class ExecutionPlan:
+    """Comprehensive execution plan with routing logic."""
+    workflow_id: str
+    tasks: List[Dict[str, Any]]
+    agent_assignments: Dict[str, List[str]]
+    execution_order: List[List[str]]  # Parallel groups in sequence
+    conditional_routes: Dict[str, Callable]
+    error_recovery_strategy: Dict[str, str]
+    performance_targets: Dict[str, float]
+    pre_flight_checks: List[PreFlightCheck] = field(default_factory=list)
+    post_flight_checks: List[PostFlightCheck] = field(default_factory=list)
+
+
+class LangGraphOrchestrator(EnhancedBaseAgent):
+    """
+    Advanced orchestrator using LangGraph for sophisticated workflow management.
+    
+    Capabilities:
+    - Dynamic task complexity analysis and routing
+    - Parallel execution with dependency management
+    - State checkpointing and recovery
+    - Performance monitoring and optimization
+    - Conditional workflow routing
+    """
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for orchestrator operations."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the orchestrator agent."""
+        return """LangGraph Orchestrator responsible for parallel agent coordination and workflow management.
+        
+        Your responsibilities include:
+        - Following ZERO TOLERANCE quality standards
+        - Implementing comprehensive validation
+        - Ensuring security and compliance
+        - Maintaining high performance standards
+        - Providing detailed documentation
+        
+        Always prioritize quality, security, and maintainability in your recommendations."""
+
+    def __init__(self, model: str = "openai:gpt-4o-mini", project_id: str = "archon"):
+        super().__init__(
+            name="langgraph-orchestrator",
+            project_id=project_id,
+            system_prompt=self._build_system_prompt()
+        )
+        
+        # Initialize LangGraph components
+        self.memory_saver = MemorySaver()
+        self.workflow_graph = None
+        self.agent_registry = {}
+        self.execution_history = {}
+        
+        # Initialize Agent-OS inspired components
+        self.context_manager = ContextManagerAgent(project_id)
+        self.workflow_system = StructuredWorkflowSystem(project_id)
+        
+        # Performance thresholds
+        self.max_parallel_agents = 6
+        self.timeout_per_agent = 300  # 5 minutes
+        self.max_retry_attempts = 3
+        
+        self._initialize_agent_registry()
+        
+    def _build_system_prompt(self) -> str:
+        """Build orchestrator system prompt."""
+        return """
+        You are the LangGraph Orchestrator managing sophisticated multi-agent workflows.
+        
+        ORCHESTRATION PRINCIPLES:
+        
+        1. INTELLIGENT ROUTING:
+           - Analyze task complexity and assign appropriate execution pattern
+           - Route simple tasks to single agents, complex tasks to full pipeline
+           - Consider agent dependencies and data flow requirements
+        
+        2. PARALLEL EXECUTION OPTIMIZATION:
+           - Execute independent agents simultaneously for speed
+           - Respect dependencies and sequential requirements
+           - Monitor resource usage and adjust parallelism
+        
+        3. STATE MANAGEMENT:
+           - Maintain comprehensive workflow state
+           - Create checkpoints for recovery
+           - Share context between agents efficiently
+        
+        4. ERROR RECOVERY:
+           - Implement retry logic with exponential backoff
+           - Isolate failures to prevent cascade effects
+           - Provide fallback strategies for critical failures
+        
+        5. PERFORMANCE MONITORING:
+           - Track execution times and resource usage
+           - Identify bottlenecks and optimization opportunities
+           - Maintain performance targets and budgets
+        
+        Use RAG for workflow optimization patterns and KG for execution validation.
+        """
+    
+    def _initialize_agent_registry(self):
+        """Initialize registry of available agents."""
+        self.agent_registry = {
+            "product": {
+                "class": ComprehensiveProductAgent,
+                "capabilities": ["requirements", "user_stories", "prd", "acceptance_criteria"],
+                "average_duration": 45,  # seconds
+                "resource_usage": "medium"
+            },
+            "builder": {
+                "class": ComprehensiveBuilderAgent,
+                "capabilities": ["implementation", "code_generation", "integration", "refactoring"],
+                "average_duration": 120,
+                "resource_usage": "high"
+            },
+            "security": {
+                "class": ComprehensiveSecurityAgent,
+                "capabilities": ["vulnerability_scan", "compliance_check", "security_review"],
+                "average_duration": 60,
+                "resource_usage": "medium"
+            },
+            "testing": {
+                "class": ComprehensiveTestingAgent,
+                "capabilities": ["test_generation", "coverage_analysis", "e2e_testing"],
+                "average_duration": 90,
+                "resource_usage": "high"
+            },
+            "ux": {
+                "class": ComprehensiveUXAgent,
+                "capabilities": ["accessibility_audit", "responsive_design", "performance_optimization"],
+                "average_duration": 75,
+                "resource_usage": "medium"
+            }
+        }
+    
+    async def analyze_task_complexity(
+        self,
+        task_description: str,
+        project_context: Dict[str, Any]
+    ) -> Tuple[TaskComplexity, ExecutionMode]:
+        """Analyze task complexity and determine optimal execution pattern."""
+        
+        # Research complexity patterns
+        complexity_research = await self.intelligent_query(
+            f"task complexity analysis for software development: {task_description}",
+            QueryType.HYBRID,
+            3
+        )
+        
+        # Analyze with AI
+        analysis_response = await self.agent.run(
+            f"""
+            Analyze task complexity and execution requirements:
+            
+            Task: {task_description}
+            Project Context: {project_context}
+            
+            Research findings: {complexity_research}
+            
+            Consider:
+            1. Number of agents required
+            2. Dependencies between agents
+            3. Estimated time requirements
+            4. Resource requirements
+            5. Parallelization potential
+            
+            Determine:
+            - Task complexity (SIMPLE/MODERATE/COMPLEX/ENTERPRISE)
+            - Optimal execution mode (SEQUENTIAL/PARALLEL/PIPELINE/CONDITIONAL/HYBRID)
+            - Reasoning for decisions
+            """,
+            message_history=[]
+        )
+        
+        # Parse complexity assessment (simplified - would use structured parsing)
+        complexity = self._parse_complexity_from_response(analysis_response.data)
+        execution_mode = self._parse_execution_mode_from_response(analysis_response.data)
+        
+        # Save analysis to graph memory
+        await self.save_to_graph_memory(
+            "task_complexity_analysis",
+            {
+                "task": task_description,
+                "context": project_context,
+                "complexity": complexity.value,
+                "execution_mode": execution_mode.value,
+                "analysis": analysis_response.data
+            }
+        )
+        
+        return complexity, execution_mode
+    
+    async def create_execution_plan(
+        self,
+        task_description: str,
+        complexity: TaskComplexity,
+        execution_mode: ExecutionMode,
+        project_context: Dict[str, Any]
+    ) -> ExecutionPlan:
+        """Create detailed execution plan with agent assignments."""
+        
+        # Research execution patterns
+        execution_research = await self.intelligent_query(
+            f"multi-agent execution patterns for {complexity.value} {execution_mode.value} workflows",
+            QueryType.VECTOR,
+            3
+        )
+        
+        # Generate execution plan
+        plan_response = await self.agent.run(
+            f"""
+            Create execution plan for task:
+            
+            Task: {task_description}
+            Complexity: {complexity.value}
+            Execution Mode: {execution_mode.value}
+            Project Context: {project_context}
+            
+            Available Agents: {list(self.agent_registry.keys())}
+            Agent Capabilities: {{name: info['capabilities'] for name, info in self.agent_registry.items()}}
+            
+            Research findings: {execution_research}
+            
+            Create plan including:
+            1. Required agents and their specific tasks
+            2. Execution order (parallel groups in sequence)
+            3. Dependencies between agents
+            4. Conditional routing logic
+            5. Error recovery strategies
+            6. Performance targets and timeouts
+            
+            Optimize for efficiency and reliability.
+            """,
+            message_history=[]
+        )
+        
+        # Parse execution plan (simplified implementation)
+        workflow_id = f"workflow_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        
+        # Determine agent assignments based on task
+        agent_assignments = self._determine_agent_assignments(
+            task_description, 
+            complexity, 
+            execution_mode
+        )
+        
+        # Create execution order with parallelization
+        execution_order = self._create_execution_order(
+            agent_assignments,
+            execution_mode
+        )
+        
+        # Define conditional routes
+        conditional_routes = self._create_conditional_routes(complexity)
+        
+        # Set performance targets
+        performance_targets = self._set_performance_targets(
+            agent_assignments,
+            complexity
+        )
+        
+        execution_plan = ExecutionPlan(
+            workflow_id=workflow_id,
+            tasks=self._parse_tasks_from_plan(plan_response.data),
+            agent_assignments=agent_assignments,
+            execution_order=execution_order,
+            conditional_routes=conditional_routes,
+            error_recovery_strategy=self._create_error_recovery_strategy(),
+            performance_targets=performance_targets
+        )
+        
+        # Save execution plan
+        await self.save_to_graph_memory(
+            "execution_plan",
+            {
+                "workflow_id": workflow_id,
+                "plan": execution_plan.__dict__,
+                "generation_details": plan_response.data
+            }
+        )
+        
+        return execution_plan
+    
+    async def execute_workflow(
+        self,
+        execution_plan: ExecutionPlan,
+        project_context: Dict[str, Any]
+    ) -> WorkflowState:
+        """Execute the workflow using LangGraph coordination with Agent-OS patterns."""
+        
+        # Initialize workflow state
+        workflow_state = WorkflowState(
+            workflow_id=execution_plan.workflow_id,
+            project_id=self.project_id,
+            task_description=str(execution_plan.tasks),
+            complexity=TaskComplexity.MODERATE,  # Would be passed in
+            execution_mode=ExecutionMode.PARALLEL,  # Would be passed in
+            start_time=datetime.now()
+        )
+        
+        # Initialize agent states
+        for agent_name in execution_plan.agent_assignments:
+            workflow_state.agent_states[agent_name] = AgentExecutionState(
+                agent_name=agent_name,
+                dependencies=self._get_agent_dependencies(agent_name, execution_plan)
+            )
+        
+        try:
+            # AGENT-OS PATTERN: Run pre-flight checks
+            pre_flight_results = await self._run_pre_flight_checks(
+                execution_plan,
+                workflow_state,
+                project_context
+            )
+            
+            if not pre_flight_results["all_passed"]:
+                workflow_state.overall_status = "failed"
+                workflow_state.global_context["pre_flight_failures"] = pre_flight_results["failures"]
+                raise Exception(f"Pre-flight checks failed: {pre_flight_results['failures']}")
+            
+            # Create LangGraph workflow
+            self.workflow_graph = self._create_langgraph_workflow(execution_plan)
+            
+            # Execute workflow with state management
+            workflow_state = await self._execute_langgraph_workflow(
+                workflow_state,
+                project_context
+            )
+            
+            # AGENT-OS PATTERN: Run post-flight checks
+            post_flight_results = await self._run_post_flight_checks(
+                execution_plan,
+                workflow_state,
+                project_context
+            )
+            
+            if not post_flight_results["all_passed"]:
+                workflow_state.global_context["post_flight_warnings"] = post_flight_results["warnings"]
+            
+        except Exception as e:
+            workflow_state.overall_status = "failed"
+            workflow_state.error_recovery_attempts += 1
+            
+            # Attempt error recovery if within limits
+            if workflow_state.error_recovery_attempts <= self.max_retry_attempts:
+                workflow_state = await self._attempt_error_recovery(
+                    workflow_state,
+                    str(e),
+                    execution_plan,
+                    project_context
+                )
+        
+        workflow_state.end_time = datetime.now()
+        
+        # Save final workflow state
+        await self.save_to_graph_memory(
+            "workflow_execution",
+            {
+                "workflow_id": execution_plan.workflow_id,
+                "final_state": workflow_state.__dict__,
+                "performance_summary": self._calculate_performance_summary(workflow_state),
+                "pre_flight_results": pre_flight_results if 'pre_flight_results' in locals() else None,
+                "post_flight_results": post_flight_results if 'post_flight_results' in locals() else None
+            }
+        )
+        
+        return workflow_state
+    
+    def _create_langgraph_workflow(self, execution_plan: ExecutionPlan) -> StateGraph:
+        """Create LangGraph workflow from execution plan."""
+        
+        # Create state graph
+        workflow = StateGraph(dict)
+        
+        # Add nodes for each agent
+        for agent_name in execution_plan.agent_assignments:
+            workflow.add_node(
+                agent_name,
+                self._create_agent_node_function(agent_name)
+            )
+        
+        # Add edges based on execution order
+        for i, parallel_group in enumerate(execution_plan.execution_order):
+            if i == 0:
+                # First group - connect from start
+                for agent_name in parallel_group:
+                    workflow.add_edge("__start__", agent_name)
+            else:
+                # Subsequent groups - connect from previous group
+                prev_group = execution_plan.execution_order[i-1]
+                for prev_agent in prev_group:
+                    for agent_name in parallel_group:
+                        workflow.add_edge(prev_agent, agent_name)
+        
+        # Connect last group to end
+        last_group = execution_plan.execution_order[-1]
+        for agent_name in last_group:
+            workflow.add_edge(agent_name, "__end__")
+        
+        # Add conditional routes
+        for condition_name, route_function in execution_plan.conditional_routes.items():
+            # Would implement conditional routing logic
+            pass
+        
+        # Set entry point
+        workflow.set_entry_point("__start__")
+        
+        return workflow.compile(checkpointer=self.memory_saver)
+    
+    def _create_agent_node_function(self, agent_name: str) -> Callable:
+        """Create node function for specific agent."""
+        
+        async def agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
+            """Execute specific agent within workflow."""
+            
+            agent_info = self.agent_registry[agent_name]
+            agent_class = agent_info["class"]
+            
+            # Initialize agent
+            agent = agent_class(self.project_id)
+            
+            # Extract relevant input for this agent
+            agent_input = state.get(f"{agent_name}_input", {})
+            
+            try:
+                # Execute agent-specific logic
+                if agent_name == "product":
+                    result = await agent.create_comprehensive_user_story(
+                        agent_input.get("feature_description", ""),
+                        agent_input.get("user_personas", []),
+                        agent_input.get("business_goals", [])
+                    )
+                elif agent_name == "builder":
+                    result = await agent.build_with_comprehensive_validation(
+                        agent_input.get("implementation_plan", ""),
+                        agent_input.get("target_files", [])
+                    )
+                elif agent_name == "security":
+                    result = await agent.comprehensive_security_scan(
+                        agent_input.get("target_directory", ""),
+                        agent_input.get("scan_types", [])
+                    )
+                elif agent_name == "testing":
+                    result = await agent.create_comprehensive_test_plan(
+                        agent_input.get("feature_description", ""),
+                        agent_input.get("target_files", []),
+                        agent_input.get("test_types", [])
+                    )
+                elif agent_name == "ux":
+                    result = await agent.conduct_comprehensive_ux_audit(
+                        agent_input.get("page_url", ""),
+                        agent_input.get("feature_description", ""),
+                        agent_input.get("user_personas", [])
+                    )
+                else:
+                    result = {"status": "completed", "data": "Default execution"}
+                
+                # Update state with results
+                state[f"{agent_name}_output"] = result
+                state[f"{agent_name}_status"] = "completed"
+                
+            except Exception as e:
+                state[f"{agent_name}_output"] = {"error": str(e)}
+                state[f"{agent_name}_status"] = "failed"
+            
+            return state
+        
+        return agent_node
+    
+    async def _execute_langgraph_workflow(
+        self,
+        workflow_state: WorkflowState,
+        project_context: Dict[str, Any]
+    ) -> WorkflowState:
+        """Execute the LangGraph workflow with state management."""
+        
+        # Prepare initial state
+        initial_state = {
+            "workflow_id": workflow_state.workflow_id,
+            "project_context": project_context,
+            "global_state": workflow_state.global_context
+        }
+        
+        # Add agent-specific inputs
+        for agent_name, assignment in self.agent_registry.items():
+            if agent_name in workflow_state.agent_states:
+                initial_state[f"{agent_name}_input"] = project_context
+        
+        try:
+            # Execute workflow
+            config = {"configurable": {"thread_id": workflow_state.workflow_id}}
+            final_state = await self.workflow_graph.ainvoke(initial_state, config)
+            
+            # Update workflow state with results
+            for agent_name in workflow_state.agent_states:
+                agent_state = workflow_state.agent_states[agent_name]
+                
+                if f"{agent_name}_status" in final_state:
+                    agent_state.status = final_state[f"{agent_name}_status"]
+                    agent_state.output_data = final_state.get(f"{agent_name}_output", {})
+                    agent_state.end_time = datetime.now()
+                    
+                    if agent_state.start_time:
+                        duration = (agent_state.end_time - agent_state.start_time).total_seconds()
+                        agent_state.performance_metrics["duration"] = duration
+            
+            workflow_state.overall_status = "completed"
+            
+        except Exception as e:
+            workflow_state.overall_status = "failed"
+            workflow_state.global_context["error"] = str(e)
+        
+        return workflow_state
+    
+    async def _attempt_error_recovery(
+        self,
+        workflow_state: WorkflowState,
+        error_message: str,
+        execution_plan: ExecutionPlan,
+        project_context: Dict[str, Any]
+    ) -> WorkflowState:
+        """Attempt to recover from workflow errors."""
+        
+        # Analyze error and determine recovery strategy
+        recovery_research = await self.intelligent_query(
+            f"error recovery strategies for multi-agent workflow failures: {error_message}",
+            QueryType.VECTOR,
+            2
+        )
+        
+        # Generate recovery plan
+        recovery_response = await self.agent.run(
+            f"""
+            Analyze workflow failure and create recovery plan:
+            
+            Error: {error_message}
+            Workflow State: {workflow_state.__dict__}
+            
+            Research findings: {recovery_research}
+            
+            Determine:
+            1. Root cause of failure
+            2. Which agents succeeded/failed
+            3. Recovery strategy (retry, partial execution, fallback)
+            4. Modified execution plan if needed
+            
+            Create actionable recovery plan.
+            """,
+            message_history=[]
+        )
+        
+        # Implement recovery logic (simplified)
+        try:
+            # Reset failed agents to pending
+            for agent_name, agent_state in workflow_state.agent_states.items():
+                if agent_state.status == "failed":
+                    agent_state.status = "pending"
+                    agent_state.retry_count += 1
+                    agent_state.error_info = None
+            
+            # Retry workflow execution
+            workflow_state = await self._execute_langgraph_workflow(
+                workflow_state,
+                project_context
+            )
+            
+        except Exception as retry_error:
+            workflow_state.overall_status = "failed"
+            workflow_state.global_context["recovery_error"] = str(retry_error)
+        
+        # Save recovery attempt
+        await self.save_to_graph_memory(
+            "error_recovery",
+            {
+                "workflow_id": workflow_state.workflow_id,
+                "original_error": error_message,
+                "recovery_plan": recovery_response.data,
+                "recovery_result": workflow_state.overall_status
+            }
+        )
+        
+        return workflow_state
+    
+    def _parse_complexity_from_response(self, response: str) -> TaskComplexity:
+        """Parse task complexity from AI response."""
+        response_lower = response.lower()
+        
+        if "enterprise" in response_lower:
+            return TaskComplexity.ENTERPRISE
+        elif "complex" in response_lower:
+            return TaskComplexity.COMPLEX
+        elif "moderate" in response_lower:
+            return TaskComplexity.MODERATE
+        else:
+            return TaskComplexity.SIMPLE
+    
+    def _parse_execution_mode_from_response(self, response: str) -> ExecutionMode:
+        """Parse execution mode from AI response."""
+        response_lower = response.lower()
+        
+        if "parallel" in response_lower:
+            return ExecutionMode.PARALLEL
+        elif "pipeline" in response_lower:
+            return ExecutionMode.PIPELINE
+        elif "conditional" in response_lower:
+            return ExecutionMode.CONDITIONAL
+        elif "hybrid" in response_lower:
+            return ExecutionMode.HYBRID
+        else:
+            return ExecutionMode.SEQUENTIAL
+    
+    def _determine_agent_assignments(
+        self,
+        task_description: str,
+        complexity: TaskComplexity,
+        execution_mode: ExecutionMode
+    ) -> Dict[str, List[str]]:
+        """Determine which agents are needed for the task."""
+        
+        assignments = {}
+        
+        # Basic assignments based on task keywords
+        if any(word in task_description.lower() for word in ["feature", "requirements", "story"]):
+            assignments["product"] = ["requirements_analysis", "user_story_creation"]
+        
+        if any(word in task_description.lower() for word in ["implement", "code", "build"]):
+            assignments["builder"] = ["code_implementation", "integration"]
+        
+        if any(word in task_description.lower() for word in ["security", "vulnerability", "auth"]):
+            assignments["security"] = ["security_scan", "compliance_check"]
+        
+        if any(word in task_description.lower() for word in ["test", "testing", "coverage"]):
+            assignments["testing"] = ["test_generation", "coverage_analysis"]
+        
+        if any(word in task_description.lower() for word in ["ui", "ux", "design", "accessibility"]):
+            assignments["ux"] = ["ux_audit", "accessibility_check"]
+        
+        # Adjust based on complexity
+        if complexity in [TaskComplexity.COMPLEX, TaskComplexity.ENTERPRISE]:
+            # Ensure all critical agents are included
+            if "security" not in assignments:
+                assignments["security"] = ["security_review"]
+            if "testing" not in assignments:
+                assignments["testing"] = ["quality_assurance"]
+        
+        return assignments
+    
+    def _create_execution_order(
+        self,
+        agent_assignments: Dict[str, List[str]],
+        execution_mode: ExecutionMode
+    ) -> List[List[str]]:
+        """Create execution order with parallelization opportunities."""
+        
+        if execution_mode == ExecutionMode.SEQUENTIAL:
+            # One agent at a time
+            return [[agent] for agent in agent_assignments.keys()]
+        
+        elif execution_mode == ExecutionMode.PARALLEL:
+            # All independent agents simultaneously
+            return [list(agent_assignments.keys())]
+        
+        elif execution_mode == ExecutionMode.PIPELINE:
+            # Logical sequence with some parallelization
+            order = []
+            
+            # Requirements phase
+            if "product" in agent_assignments:
+                order.append(["product"])
+            
+            # Implementation phase (parallel)
+            impl_agents = []
+            for agent in ["builder", "ux"]:
+                if agent in agent_assignments:
+                    impl_agents.append(agent)
+            if impl_agents:
+                order.append(impl_agents)
+            
+            # Validation phase (parallel)
+            validation_agents = []
+            for agent in ["security", "testing"]:
+                if agent in agent_assignments:
+                    validation_agents.append(agent)
+            if validation_agents:
+                order.append(validation_agents)
+            
+            return order
+        
+        else:  # CONDITIONAL or HYBRID
+            # Start with requirements, then conditional routing
+            order = []
+            if "product" in agent_assignments:
+                order.append(["product"])
+            
+            # Other agents in parallel
+            other_agents = [agent for agent in agent_assignments if agent != "product"]
+            if other_agents:
+                order.append(other_agents)
+            
+            return order
+    
+    def _create_conditional_routes(self, complexity: TaskComplexity) -> Dict[str, Callable]:
+        """Create conditional routing logic."""
+        
+        routes = {}
+        
+        def security_route(state: Dict[str, Any]) -> str:
+            """Route to security agent if needed."""
+            if complexity in [TaskComplexity.COMPLEX, TaskComplexity.ENTERPRISE]:
+                return "security"
+            return "__end__"
+        
+        def testing_route(state: Dict[str, Any]) -> str:
+            """Route to testing agent based on implementation results."""
+            if state.get("builder_status") == "completed":
+                return "testing"
+            return "__end__"
+        
+        routes["security_conditional"] = security_route
+        routes["testing_conditional"] = testing_route
+        
+        return routes
+    
+    def _create_error_recovery_strategy(self) -> Dict[str, str]:
+        """Create error recovery strategies for each agent."""
+        
+        return {
+            "product": "retry_with_simplified_requirements",
+            "builder": "fallback_to_manual_implementation",
+            "security": "skip_non_critical_checks",
+            "testing": "generate_minimal_test_suite",
+            "ux": "basic_accessibility_check_only"
+        }
+    
+    def _set_performance_targets(
+        self,
+        agent_assignments: Dict[str, List[str]],
+        complexity: TaskComplexity
+    ) -> Dict[str, float]:
+        """Set performance targets based on complexity."""
+        
+        base_targets = {
+            "product": 60.0,    # seconds
+            "builder": 180.0,
+            "security": 90.0,
+            "testing": 120.0,
+            "ux": 90.0
+        }
+        
+        # Adjust based on complexity
+        multiplier = {
+            TaskComplexity.SIMPLE: 0.5,
+            TaskComplexity.MODERATE: 1.0,
+            TaskComplexity.COMPLEX: 1.5,
+            TaskComplexity.ENTERPRISE: 2.0
+        }[complexity]
+        
+        return {
+            agent: target * multiplier 
+            for agent, target in base_targets.items() 
+            if agent in agent_assignments
+        }
+    
+    def _parse_tasks_from_plan(self, plan_response: str) -> List[Dict[str, Any]]:
+        """Parse individual tasks from execution plan."""
+        # Simplified task parsing
+        return [
+            {"id": 1, "description": "Analyze requirements", "agent": "product"},
+            {"id": 2, "description": "Implement solution", "agent": "builder"},
+            {"id": 3, "description": "Validate security", "agent": "security"},
+            {"id": 4, "description": "Generate tests", "agent": "testing"},
+            {"id": 5, "description": "Check UX", "agent": "ux"}
+        ]
+    
+    def _get_agent_dependencies(
+        self,
+        agent_name: str,
+        execution_plan: ExecutionPlan
+    ) -> List[str]:
+        """Get dependencies for specific agent."""
+        
+        # Define typical dependencies
+        dependencies = {
+            "product": [],  # No dependencies
+            "builder": ["product"],  # Needs requirements
+            "security": ["builder"],  # Needs implementation
+            "testing": ["builder"],  # Needs implementation
+            "ux": ["builder"]  # Needs implementation
+        }
+        
+        return dependencies.get(agent_name, [])
+    
+    async def _run_pre_flight_checks(
+        self,
+        execution_plan: ExecutionPlan,
+        workflow_state: WorkflowState,
+        project_context: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Run pre-flight checks inspired by Agent-OS."""
+        
+        results = {
+            "all_passed": True,
+            "checks_run": [],
+            "failures": [],
+            "warnings": []
+        }
+        
+        # Default pre-flight checks if none specified
+        if not execution_plan.pre_flight_checks:
+            execution_plan.pre_flight_checks = self._get_default_pre_flight_checks()
+        
+        for check in execution_plan.pre_flight_checks:
+            try:
+                # Use context manager to check if required information exists
+                if check.name == "requirements_complete":
+                    query = ContextQuery(
+                        query="requirements specification",
+                        extraction_strategy=ExtractionStrategy.SELECTIVE
+                    )
+                    content, was_cached, _ = await self.context_manager.fetch_with_dedup(query)
+                    passed = bool(content)
+                    
+                elif check.name == "dependencies_available":
+                    # Check if all required agents are available
+                    passed = all(
+                        agent in self.agent_registry 
+                        for agent in execution_plan.agent_assignments.keys()
+                    )
+                    
+                elif check.name == "test_environment_ready":
+                    # Check if testing framework is available
+                    passed = "testing" in self.agent_registry
+                    
+                else:
+                    # Custom validator function
+                    if check.validator:
+                        passed = await check.validator(project_context)
+                    else:
+                        passed = True
+                
+                results["checks_run"].append({
+                    "name": check.name,
+                    "passed": passed,
+                    "description": check.description
+                })
+                
+                if not passed:
+                    if check.required:
+                        results["all_passed"] = False
+                        results["failures"].append(
+                            check.error_message or f"Pre-flight check failed: {check.name}"
+                        )
+                    else:
+                        results["warnings"].append(
+                            f"Optional check failed: {check.name}"
+                        )
+                        
+            except Exception as e:
+                results["all_passed"] = False
+                results["failures"].append(f"Check {check.name} error: {str(e)}")
+        
+        # Save pre-flight results to workflow state
+        workflow_state.checkpoints.append({
+            "type": "pre_flight",
+            "timestamp": datetime.now().isoformat(),
+            "results": results
+        })
+        
+        return results
+    
+    async def _run_post_flight_checks(
+        self,
+        execution_plan: ExecutionPlan,
+        workflow_state: WorkflowState,
+        project_context: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Run post-flight checks inspired by Agent-OS."""
+        
+        results = {
+            "all_passed": True,
+            "checks_run": [],
+            "warnings": [],
+            "cleanup_performed": []
+        }
+        
+        # Default post-flight checks if none specified
+        if not execution_plan.post_flight_checks:
+            execution_plan.post_flight_checks = self._get_default_post_flight_checks()
+        
+        for check in execution_plan.post_flight_checks:
+            try:
+                passed = True
+                
+                if check.name == "all_tests_passing":
+                    # Check if all agents completed successfully
+                    failed_agents = [
+                        name for name, state in workflow_state.agent_states.items()
+                        if state.status == "failed"
+                    ]
+                    passed = len(failed_agents) == 0
+                    
+                    if not passed:
+                        results["warnings"].append(
+                            f"Agents failed: {', '.join(failed_agents)}"
+                        )
+                
+                elif check.name == "documentation_updated":
+                    # Check if documentation was generated
+                    query = ContextQuery(
+                        query="documentation",
+                        max_age_hours=1  # Recent updates only
+                    )
+                    content, _, _ = await self.context_manager.fetch_with_dedup(query)
+                    passed = bool(content)
+                    
+                elif check.name == "no_regressions":
+                    # Check for performance regressions
+                    perf_summary = self._calculate_performance_summary(workflow_state)
+                    passed = perf_summary["success_rate"] >= 0.8
+                    
+                else:
+                    # Custom validator
+                    if check.validator:
+                        passed = await check.validator(workflow_state)
+                
+                results["checks_run"].append({
+                    "name": check.name,
+                    "passed": passed,
+                    "description": check.description
+                })
+                
+                if not passed:
+                    results["warnings"].append(
+                        check.error_message or f"Post-flight check warning: {check.name}"
+                    )
+                    results["all_passed"] = False
+                
+                # Run cleanup action if defined
+                if check.cleanup_action:
+                    await check.cleanup_action(workflow_state)
+                    results["cleanup_performed"].append(check.name)
+                    
+            except Exception as e:
+                results["warnings"].append(f"Post-flight check {check.name} error: {str(e)}")
+        
+        # Save post-flight results
+        workflow_state.checkpoints.append({
+            "type": "post_flight",
+            "timestamp": datetime.now().isoformat(),
+            "results": results
+        })
+        
+        return results
+    
+    def _get_default_pre_flight_checks(self) -> List[PreFlightCheck]:
+        """Get default pre-flight checks inspired by Agent-OS."""
+        return [
+            PreFlightCheck(
+                name="requirements_complete",
+                description="Verify requirements and specifications exist",
+                validator=None,  # Uses context manager check
+                required=True,
+                error_message="Requirements not found - cannot proceed without specifications"
+            ),
+            PreFlightCheck(
+                name="dependencies_available",
+                description="Check all required agents are available",
+                validator=None,  # Uses agent registry check
+                required=True,
+                error_message="Required agents not available"
+            ),
+            PreFlightCheck(
+                name="test_environment_ready",
+                description="Verify test environment is configured",
+                validator=None,  # Uses agent registry check
+                required=False,
+                error_message="Test environment not ready - tests may fail"
+            )
+        ]
+    
+    def _get_default_post_flight_checks(self) -> List[PostFlightCheck]:
+        """Get default post-flight checks inspired by Agent-OS."""
+        return [
+            PostFlightCheck(
+                name="all_tests_passing",
+                description="Verify all agents completed successfully",
+                validator=None,  # Uses workflow state check
+                error_message="Some agents failed - review results"
+            ),
+            PostFlightCheck(
+                name="documentation_updated",
+                description="Check if documentation was generated",
+                validator=None,  # Uses context manager check
+                error_message="Documentation not updated"
+            ),
+            PostFlightCheck(
+                name="no_regressions",
+                description="Verify no performance regressions",
+                validator=None,  # Uses performance metrics
+                error_message="Performance regression detected"
+            )
+        ]
+    
+    def _calculate_performance_summary(
+        self,
+        workflow_state: WorkflowState
+    ) -> Dict[str, Any]:
+        """Calculate performance summary for workflow."""
+        
+        total_duration = 0
+        agent_performance = {}
+        
+        for agent_name, agent_state in workflow_state.agent_states.items():
+            if "duration" in agent_state.performance_metrics:
+                duration = agent_state.performance_metrics["duration"]
+                total_duration += duration
+                agent_performance[agent_name] = {
+                    "duration": duration,
+                    "status": agent_state.status,
+                    "retry_count": agent_state.retry_count
+                }
+        
+        return {
+            "total_duration": total_duration,
+            "agent_performance": agent_performance,
+            "overall_status": workflow_state.overall_status,
+            "success_rate": len([s for s in workflow_state.agent_states.values() if s.status == "completed"]) / len(workflow_state.agent_states) if workflow_state.agent_states else 0
+        }

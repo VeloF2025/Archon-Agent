@@ -1,0 +1,42 @@
+{
+  "name": "Universal Archon Integration",
+  "version": "1.0.0",
+  "description": "Connect any Claude Code/Cursor project to centralized Archon Docker system",
+  
+  "endpoints": {
+    "docker_agents": "http://localhost:8052",
+    "mcp_server": "http://localhost:8051", 
+    "main_server": "http://localhost:8181",
+    "ui_dashboard": "http://localhost:3737"
+  },
+  
+  "docker_agents": {
+    "available": [
+      "document", "rag", "context", "product", "builder", 
+      "security", "testing", "ux", "architect", "workflow", 
+      "orchestrator", "automation", "spec_workflow"
+    ],
+    "health_check": "GET http://localhost:8052/health",
+    "workflow_status": "GET http://localhost:8052/agent-os/status"
+  },
+  
+  "quick_commands": {
+    "health": "python \"C:\\Jarvis\\AI Workspace\\Archon\\trigger_docker_agents.py\" health",
+    "status": "python \"C:\\Jarvis\\AI Workspace\\Archon\\trigger_docker_agents.py\" status", 
+    "analyze": "python \"C:\\Jarvis\\AI Workspace\\Archon\\trigger_docker_agents.py\" analyze --requirements \"[REQUIREMENTS]\"",
+    "workflow": "python \"C:\\Jarvis\\AI Workspace\\Archon\\trigger_docker_agents.py\" workflow --feature \"[FEATURE]\" --requirements \"[REQUIREMENTS]\""
+  },
+  
+  "integration_files": {
+    "cursor_commands": ".cursor/commands/archon_integration.md",
+    "project_config": ".archon_config.json",
+    "quick_script": "archon_connect.py"
+  },
+  
+  "setup_instructions": [
+    "1. Copy integration files to your project root",
+    "2. Run health check: python trigger_docker_agents.py health",
+    "3. Use @.cursor/commands/archon_integration.md for Claude commands",
+    "4. Access UI dashboard at http://localhost:3737"
+  ]
+}

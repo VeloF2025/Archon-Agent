@@ -1,0 +1,534 @@
+"""
+Enhanced Architect Agent for Archon
+Handles architectural decisions with RAG, KG, and memory integration
+"""
+
+from typing import Dict, List, Optional, Any
+from datetime import datetime
+from pydantic import BaseModel
+from ..common.enhanced_base import EnhancedBaseAgent
+
+class ADR(BaseModel):
+    """Architecture Decision Record"""
+    number: int
+    title: str
+    status: str  # "proposed", "accepted", "deprecated", "superseded"
+    context: str
+    decision: str
+    consequences: str
+    alternatives: List[str]
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+class SolutionPlan(BaseModel):
+    """Technical solution plan with context"""
+    overview: str
+    architecture: Dict[str, str]  # component -> description
+    dependencies: List[str]
+    risks: List[Dict[str, str]]  # {"risk": "...", "mitigation": "..."}
+    implementation_order: List[str]
+    estimated_effort: Dict[str, float]  # {"development": 8, "testing": 4}
+    success_criteria: List[str]
+
+class EnhancedArchitectAgent(EnhancedBaseAgent):
+    """Enhanced architect agent with intelligent context gathering"""
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for architect operations."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the architect agent."""
+        return """Enhanced Architect Agent responsible for architecture decisions, ADR generation, and system design patterns.
+        
+        Your responsibilities include:
+        - Following ZERO TOLERANCE quality standards
+        - Implementing comprehensive validation
+        - Ensuring security and compliance
+        - Maintaining high performance standards
+        - Providing detailed documentation
+        
+        Always prioritize quality, security, and maintainability in your recommendations."""
+
+    def __init__(self, model: str = "openai:gpt-4o-mini", supabase=None, rag_url: str = None, graphiti_url: str = None):
+        # Initialize with BaseAgent pattern
+        self.model = model
+        self.supabase = supabase or create_client("dummy", "dummy")
+        self.adr_counter = 0
+    
+    async def plan_solution_with_context(self, 
+                                        requirements: str,
+                                        existing_architecture: str = None,
+                                        constraints: List[str] = None) -> Dict:
+        """Create comprehensive solution plan with intelligent context gathering"""
+        
+        # Step 1: Gather relevant context using intelligent routing
+        context_query = f"architectural patterns for: {requirements}"
+        context_result = await self.intelligent_query(
+            query=context_query,
+            match_count=5
+        )
+        
+        # Step 2: Get similar past solutions from memory
+        similar_work = await self.get_similar_past_work(requirements)
+        
+        # Step 3: Query for specific technical patterns
+        technical_context = await self.intelligent_query(
+            query=f"implementation patterns {requirements}",
+            route="vector",
+            match_count=3
+        )
+        
+        # Step 4: Check existing architecture constraints via KG
+        if existing_architecture:
+            architecture_validation = await self.intelligent_query(
+                query=f"validate architecture compatibility: {existing_architecture}",
+                route="graph"
+            )
+        else:
+            architecture_validation = {"results": {}}
+        
+        # Step 5: Generate comprehensive plan
+        plan_context = {
+            "requirements": requirements,
+            "existing_architecture": existing_architecture,
+            "constraints": constraints or [],
+            "context_patterns": context_result.get("results", {}),
+            "similar_solutions": similar_work,
+            "technical_patterns": technical_context.get("results", {}),
+            "architecture_compatibility": architecture_validation.get("results", {})
+        }
+        
+        # Create solution plan (in real implementation, would use PydanticAI)
+        solution_plan = await self._generate_solution_plan(plan_context)
+        
+        # Step 6: Save to graph memory for future reference
+        await self.save_to_graph_memory(
+            entity_type="solution_plan",
+            entity_data=solution_plan,
+            relations=[
+                {"type": "ADDRESSES_REQUIREMENT", "target": requirements},
+                {"type": "CONSIDERS_ARCHITECTURE", "target": existing_architecture or "greenfield"},
+                *[{"type": "HAS_CONSTRAINT", "target": constraint} for constraint in (constraints or [])]
+            ]
+        )
+        
+        # Step 7: Record checkpoint
+        await self.checkpoint_phase(
+            phase="solution_planning",
+            summary=f"Created solution plan for: {requirements[:100]}",
+            context={
+                "requirements_hash": hash(requirements),
+                "context_sources": context_result.get("route"),
+                "similar_solutions_found": len(similar_work.get("memory_matches", []))
+            }
+        )
+        
+        # Step 8: Identify and record risks
+        for risk in solution_plan.get("risks", []):
+            await self.add_finding(
+                kind="risk",
+                severity=self._assess_risk_severity(risk),
+                title=risk.get("risk", "Unknown risk"),
+                description=risk.get("mitigation", ""),
+                payload={"risk_category": self._categorize_risk(risk)}
+            )
+        
+        return {
+            "solution_plan": solution_plan,
+            "context_used": {
+                "routing_decisions": [context_result.get("route"), technical_context.get("route")],
+                "sources_consulted": ["memory", "rag", "kg"],
+                "similar_solutions_found": len(similar_work.get("memory_matches", []))
+            },
+            "confidence_score": self._calculate_confidence(plan_context),
+            "next_steps": self._suggest_next_steps(solution_plan)
+        }
+    
+    async def create_adr_with_context(self, 
+                                     context: str,
+                                     decision: str,
+                                     alternatives: List[str] = None,
+                                     consequences: str = None) -> Dict:
+        """Create ADR with comprehensive context and validation"""
+        
+        # Get next ADR number
+        self.adr_counter += 1
+        
+        # Gather context for decision
+        decision_context = await self.intelligent_query(
+            query=f"architectural decisions similar to: {context}",
+            match_count=3
+        )
+        
+        # Check for conflicting decisions in memory
+        conflicting_decisions = await self.query_graph_memory(
+            query=f"decisions related to {context}",
+            entity_types=["adr", "decision"],
+            limit=5
+        )
+        
+        # Validate decision against existing architecture
+        if self.router.should_use_graph_for_validation(decision):
+            architecture_impact = await self.intelligent_query(
+                query=f"impact of {decision} on existing architecture",
+                route="graph"
+            )
+        else:
+            architecture_impact = {"results": {}}
+        
+        # Create ADR with enriched context
+        adr_data = {
+            "number": self.adr_counter,
+            "title": f"ADR-{self.adr_counter:04d}: {decision[:60]}",
+            "status": "proposed",
+            "context": context,
+            "decision": decision,
+            "consequences": consequences or "To be evaluated during implementation",
+            "alternatives": alternatives or [],
+            "created_at": datetime.utcnow().isoformat(),
+            "context_sources": {
+                "similar_decisions": decision_context.get("results", {}),
+                "conflicting_decisions": conflicting_decisions,
+                "architecture_impact": architecture_impact.get("results", {})
+            }
+        }
+        
+        # Validate against existing patterns
+        validation_issues = await self._validate_adr_against_patterns(adr_data)
+        
+        if validation_issues:
+            for issue in validation_issues:
+                await self.add_finding(
+                    kind="adr_concern",
+                    severity=issue["severity"],
+                    title=issue["title"],
+                    description=issue["description"],
+                    payload={"adr_number": self.adr_counter}
+                )
+        
+        # Save ADR to graph memory
+        await self.save_to_graph_memory(
+            entity_type="adr",
+            entity_data=adr_data,
+            relations=[
+                {"type": "ADDRESSES_CONTEXT", "target": context},
+                {"type": "MAKES_DECISION", "target": decision},
+                *[{"type": "CONSIDERS_ALTERNATIVE", "target": alt} for alt in (alternatives or [])]
+            ]
+        )
+        
+        # Record checkpoint
+        await self.checkpoint_phase(
+            phase="adr_creation",
+            summary=f"Created ADR-{self.adr_counter:04d}: {decision[:50]}",
+            context={
+                "adr_number": self.adr_counter,
+                "has_alternatives": len(alternatives or []) > 0,
+                "validation_issues": len(validation_issues)
+            }
+        )
+        
+        return {
+            "adr": adr_data,
+            "validation_issues": validation_issues,
+            "context_analysis": {
+                "similar_decisions_found": len(decision_context.get("results", {}).get("matches", [])),
+                "potential_conflicts": len(conflicting_decisions),
+                "architecture_impact_assessed": bool(architecture_impact.get("results"))
+            },
+            "recommendation": self._generate_adr_recommendation(adr_data, validation_issues)
+        }
+    
+    async def review_architecture_health(self) -> Dict:
+        """Comprehensive architecture health review using all available context"""
+        
+        # Get all ADRs from memory
+        all_adrs = await self.query_graph_memory(
+            query="all architecture decisions",
+            entity_types=["adr"],
+            limit=50
+        )
+        
+        # Get all solution plans
+        solution_plans = await self.query_graph_memory(
+            query="all solution plans",
+            entity_types=["solution_plan"],
+            limit=20
+        )
+        
+        # Get current risks and findings
+        current_risks = await self.query_graph_memory(
+            query="architecture risks",
+            entity_types=["finding", "risk"],
+            limit=30
+        )
+        
+        # Analyze patterns and trends
+        health_analysis = {
+            "total_adrs": len(all_adrs),
+            "recent_decisions": len([adr for adr in all_adrs 
+                                   if self._is_recent(adr.get("created_at"))]),
+            "active_risks": len([risk for risk in current_risks 
+                               if not risk.get("resolved", False)]),
+            "solution_complexity_trend": self._analyze_complexity_trend(solution_plans),
+            "decision_consistency_score": self._assess_decision_consistency(all_adrs),
+            "technical_debt_indicators": self._identify_technical_debt(all_adrs, current_risks)
+        }
+        
+        # Generate recommendations
+        recommendations = await self._generate_architecture_recommendations(health_analysis)
+        
+        # Save health review as checkpoint
+        await self.checkpoint_phase(
+            phase="architecture_health_review",
+            summary=f"Health review: {health_analysis['decision_consistency_score']}/10 consistency",
+            context=health_analysis
+        )
+        
+        return {
+            "health_analysis": health_analysis,
+            "recommendations": recommendations,
+            "next_review_date": self._calculate_next_review_date(health_analysis)
+        }
+    
+    async def _generate_solution_plan(self, context: Dict) -> Dict:
+        """Generate solution plan from context (simplified implementation)"""
+        
+        requirements = context["requirements"]
+        
+        # In real implementation, would use PydanticAI with rich context
+        return {
+            "overview": f"Solution plan for: {requirements}",
+            "architecture": {
+                "frontend": "React with TypeScript",
+                "backend": "FastAPI with Python",
+                "database": "Supabase PostgreSQL",
+                "caching": "Redis",
+                "deployment": "Docker containers"
+            },
+            "dependencies": ["fastapi", "react", "supabase", "redis"],
+            "risks": [
+                {"risk": "Scalability concerns", "mitigation": "Implement horizontal scaling"},
+                {"risk": "Data consistency", "mitigation": "Use ACID transactions"}
+            ],
+            "implementation_order": [
+                "Setup database schema",
+                "Implement core API endpoints", 
+                "Build frontend components",
+                "Add caching layer",
+                "Deploy and test"
+            ],
+            "estimated_effort": {"development": 40, "testing": 16, "deployment": 8},
+            "success_criteria": [
+                "All functional requirements met",
+                "Performance targets achieved",
+                "Security requirements satisfied"
+            ]
+        }
+    
+    async def _validate_adr_against_patterns(self, adr_data: Dict) -> List[Dict]:
+        """Validate ADR against existing patterns and best practices"""
+        
+        issues = []
+        
+        # Check for common anti-patterns
+        decision = adr_data["decision"].lower()
+        
+        if "microservice" in decision and "monolith" in decision:
+            issues.append({
+                "severity": "medium",
+                "title": "Conflicting architectural styles",
+                "description": "Decision mentions both microservices and monolith"
+            })
+        
+        if "sql" in decision and "nosql" in decision:
+            issues.append({
+                "severity": "low", 
+                "title": "Database technology mixing",
+                "description": "Consider consistency in database choices"
+            })
+        
+        # Check if alternatives were considered
+        if not adr_data.get("alternatives"):
+            issues.append({
+                "severity": "low",
+                "title": "No alternatives documented",
+                "description": "Consider documenting alternative approaches"
+            })
+        
+        return issues
+    
+    def _assess_risk_severity(self, risk: Dict) -> str:
+        """Assess risk severity based on impact and likelihood"""
+        
+        risk_text = risk.get("risk", "").lower()
+        
+        if any(word in risk_text for word in ["critical", "security", "data loss"]):
+            return "critical"
+        elif any(word in risk_text for word in ["performance", "scalability", "availability"]):
+            return "high"
+        elif any(word in risk_text for word in ["complexity", "maintenance", "technical debt"]):
+            return "medium"
+        else:
+            return "low"
+    
+    def _categorize_risk(self, risk: Dict) -> str:
+        """Categorize risk type"""
+        
+        risk_text = risk.get("risk", "").lower()
+        
+        if "security" in risk_text:
+            return "security"
+        elif any(word in risk_text for word in ["performance", "scalability"]):
+            return "performance"
+        elif "technical" in risk_text or "debt" in risk_text:
+            return "technical_debt"
+        elif "complexity" in risk_text:
+            return "complexity"
+        else:
+            return "operational"
+    
+    def _calculate_confidence(self, context: Dict) -> float:
+        """Calculate confidence score for solution plan"""
+        
+        score = 0.5  # Base score
+        
+        # Increase confidence based on available context
+        if context.get("similar_solutions", {}).get("memory_matches"):
+            score += 0.2
+        
+        if context.get("context_patterns", {}).get("matches"):
+            score += 0.2
+        
+        if context.get("existing_architecture"):
+            score += 0.1
+        
+        return min(score, 1.0)
+    
+    def _suggest_next_steps(self, solution_plan: Dict) -> List[str]:
+        """Suggest concrete next steps based on solution plan"""
+        
+        steps = []
+        
+        if solution_plan.get("risks"):
+            steps.append("Create risk mitigation plans")
+        
+        if solution_plan.get("dependencies"):
+            steps.append("Validate dependency availability and licensing")
+        
+        steps.extend([
+            "Create detailed technical specifications",
+            "Estimate resource requirements",
+            "Define success metrics and monitoring"
+        ])
+        
+        return steps
+    
+    def _generate_adr_recommendation(self, adr_data: Dict, issues: List[Dict]) -> str:
+        """Generate recommendation for ADR"""
+        
+        if not issues:
+            return "ADR appears well-structured and can proceed to review"
+        
+        critical_issues = [i for i in issues if i["severity"] == "critical"]
+        if critical_issues:
+            return "Address critical issues before proceeding with this decision"
+        
+        return "Consider addressing identified concerns to strengthen this ADR"
+    
+    def _is_recent(self, date_str: Optional[str], days: int = 30) -> bool:
+        """Check if date is within recent timeframe"""
+        
+        if not date_str:
+            return False
+        
+        try:
+            date_obj = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
+            return (datetime.utcnow() - date_obj).days <= days
+        except:
+            return False
+    
+    def _analyze_complexity_trend(self, solution_plans: List[Dict]) -> str:
+        """Analyze if solution complexity is trending up or down"""
+        
+        if len(solution_plans) < 2:
+            return "insufficient_data"
+        
+        # Simple heuristic based on number of dependencies
+        recent_complexity = sum(len(plan.get("entity_data", {}).get("dependencies", [])) 
+                               for plan in solution_plans[:3])
+        older_complexity = sum(len(plan.get("entity_data", {}).get("dependencies", [])) 
+                              for plan in solution_plans[-3:])
+        
+        if recent_complexity > older_complexity * 1.2:
+            return "increasing"
+        elif recent_complexity < older_complexity * 0.8:
+            return "decreasing"
+        else:
+            return "stable"
+    
+    def _assess_decision_consistency(self, adrs: List[Dict]) -> float:
+        """Assess consistency of architectural decisions (0-10 scale)"""
+        
+        if len(adrs) < 2:
+            return 8.0  # Assume good consistency with few decisions
+        
+        # Simple heuristic - in practice would be more sophisticated
+        return 7.5  # Placeholder score
+    
+    def _identify_technical_debt(self, adrs: List[Dict], risks: List[Dict]) -> List[str]:
+        """Identify technical debt indicators"""
+        
+        debt_indicators = []
+        
+        # Check for decisions that mention technical debt
+        debt_decisions = [adr for adr in adrs 
+                         if "debt" in str(adr.get("entity_data", {})).lower()]
+        
+        if debt_decisions:
+            debt_indicators.append(f"{len(debt_decisions)} decisions mention technical debt")
+        
+        # Check for unresolved risks
+        unresolved_risks = [risk for risk in risks 
+                           if not risk.get("resolved", False)]
+        
+        if len(unresolved_risks) > 5:
+            debt_indicators.append(f"{len(unresolved_risks)} unresolved architecture risks")
+        
+        return debt_indicators
+    
+    async def _generate_architecture_recommendations(self, health_analysis: Dict) -> List[str]:
+        """Generate actionable architecture recommendations"""
+        
+        recommendations = []
+        
+        if health_analysis["active_risks"] > 10:
+            recommendations.append("Prioritize risk mitigation - high number of active risks")
+        
+        if health_analysis["decision_consistency_score"] < 6:
+            recommendations.append("Review ADRs for consistency and update conflicting decisions")
+        
+        if health_analysis["solution_complexity_trend"] == "increasing":
+            recommendations.append("Consider simplifying architecture - complexity is trending up")
+        
+        if not recommendations:
+            recommendations.append("Architecture health is good - continue current practices")
+        
+        return recommendations
+    
+    def _calculate_next_review_date(self, health_analysis: Dict) -> str:
+        """Calculate when next architecture review should occur"""
+        
+        # More frequent reviews if there are issues
+        if health_analysis["active_risks"] > 5 or health_analysis["decision_consistency_score"] < 7:
+            days = 30
+        else:
+            days = 90
+        
+        next_date = datetime.utcnow().timestamp() + (days * 24 * 60 * 60)
+        return datetime.fromtimestamp(next_date).isoformat()

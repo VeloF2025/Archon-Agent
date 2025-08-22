@@ -1,0 +1,964 @@
+"""
+Auto-Accept Learning Agent - Intelligent Approval Pattern Recognition
+
+This agent learns from user approval patterns to enable safe automation:
+- Monitors which actions users consistently approve
+- Builds confidence models for auto-acceptance
+- Provides approval predictions for other agents
+- Maintains safety boundaries and never auto-approves destructive actions
+- Creates audit trails for all automated decisions
+"""
+
+import asyncio
+import json
+import hashlib
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import Enum
+from pathlib import Path
+from typing import Dict, List, Optional, Any, Union, Tuple, Set
+from collections import defaultdict
+import numpy as np
+from pydantic import Field
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage
+
+from ..common.enhanced_base import EnhancedBaseAgent
+from ..knowledge_graph.neo4j_integration import Neo4jKnowledgeGraph, NodeType, RelationType, KnowledgeNode
+
+
+class ActionCategory(Enum):
+    """Categories of actions for approval tracking."""
+    FILE_READ = "file_read"
+    FILE_WRITE = "file_write"
+    FILE_EDIT = "file_edit"
+    FILE_CREATE = "file_create"
+    FILE_DELETE = "file_delete"  # NEVER auto-approve
+    CODE_EXECUTION = "code_execution"
+    BASH_COMMAND = "bash_command"
+    GIT_OPERATION = "git_operation"
+    API_CALL = "api_call"
+    DATABASE_QUERY = "database_query"
+    DATABASE_WRITE = "database_write"
+    TEST_EXECUTION = "test_execution"
+    DEPENDENCY_INSTALL = "dependency_install"
+    SECURITY_SCAN = "security_scan"
+    DEPLOYMENT = "deployment"  # NEVER auto-approve without explicit permission
+
+
+class ApprovalDecision(Enum):
+    """User's approval decision."""
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    MODIFIED = "modified"  # User modified before approving
+    SKIPPED = "skipped"
+    AUTO_APPROVED = "auto_approved"  # By the system based on patterns
+
+
+class RiskLevel(Enum):
+    """Risk assessment for actions."""
+    SAFE = "safe"  # Can be auto-approved after pattern established
+    LOW = "low"    # Requires high confidence for auto-approval
+    MEDIUM = "medium"  # Requires very high confidence and constraints
+    HIGH = "high"  # Requires explicit pattern and safety checks
+    CRITICAL = "critical"  # NEVER auto-approve
+
+
+@dataclass
+class ActionPattern:
+    """Pattern representing a type of action."""
+    category: ActionCategory
+    action_signature: str  # Hash of action parameters
+    file_pattern: Optional[str] = None  # e.g., "*.test.ts", "src/**/*.py"
+    command_pattern: Optional[str] = None  # e.g., "npm test", "pytest"
+    scope_pattern: Optional[str] = None  # e.g., "workspace", "project", "test"
+    context_patterns: List[str] = field(default_factory=list)
+    risk_level: RiskLevel = RiskLevel.MEDIUM
+    constraints: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ApprovalHistory:
+    """Historical record of an approval decision."""
+    timestamp: datetime
+    action_pattern: ActionPattern
+    decision: ApprovalDecision
+    user_id: str
+    session_id: str
+    action_details: Dict[str, Any]
+    modification_details: Optional[Dict[str, Any]] = None
+    confidence_at_time: float = 0.0
+    was_auto_approved: bool = False
+
+
+@dataclass
+class ApprovalStatistics:
+    """Statistics for a specific action pattern."""
+    pattern: ActionPattern
+    total_occurrences: int = 0
+    approvals: int = 0
+    rejections: int = 0
+    modifications: int = 0
+    auto_approvals: int = 0
+    last_seen: Optional[datetime] = None
+    first_seen: Optional[datetime] = None
+    approval_rate: float = 0.0
+    consistency_score: float = 0.0  # How consistent the user is
+    confidence_score: float = 0.0  # System confidence in auto-approval
+    time_pattern: Dict[str, float] = field(default_factory=dict)  # Approval rates by time
+
+
+@dataclass
+class AutoApprovalPolicy:
+    """Policy for auto-approving specific patterns."""
+    pattern: ActionPattern
+    enabled: bool = False
+    min_confidence_threshold: float = 0.95
+    min_occurrences: int = 10
+    time_window_hours: int = 168  # One week
+    max_risk_level: RiskLevel = RiskLevel.LOW
+    required_context: List[str] = field(default_factory=list)
+    excluded_paths: List[str] = field(default_factory=list)
+    additional_constraints: Dict[str, Any] = field(default_factory=dict)
+    audit_required: bool = True
+
+
+@dataclass
+class AutomationReport:
+    """Report on automation effectiveness."""
+    total_actions: int
+    auto_approved: int
+    manually_approved: int
+    rejected: int
+    automation_rate: float
+    time_saved_seconds: float
+    risk_events: List[Dict[str, Any]]
+    top_patterns: List[Tuple[ActionPattern, float]]
+    recommendations: List[str]
+
+
+class AutoAcceptLearningAgent(EnhancedBaseAgent):
+    """
+    Intelligent agent that learns user approval patterns for safe automation.
+    
+    Features:
+    - Pattern recognition from user behavior
+    - Risk-aware auto-approval policies
+    - Safety boundaries and constraints
+    - Audit trail and rollback capabilities
+    - Cross-agent knowledge sharing
+    """
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for automation operations."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the automation agent."""
+        return """Auto-Accept Learning Agent responsible for learning approval patterns and safe automation decisions.
+        
+        Your responsibilities include:
+        - Following ZERO TOLERANCE quality standards
+        - Implementing comprehensive validation
+        - Ensuring security and compliance
+        - Maintaining high performance standards
+        - Providing detailed documentation
+        
+        Always prioritize quality, security, and maintainability in your recommendations."""
+
+    def __init__(self, model: str = "openai:gpt-4o-mini", project_id: str = "archon"):
+        super().__init__(
+            name="auto-accept-learning-agent",
+            project_id=project_id,
+            system_prompt=self._build_system_prompt()
+        )
+        
+        # Initialize learning components
+        self.approval_history: List[ApprovalHistory] = []
+        self.pattern_statistics: Dict[str, ApprovalStatistics] = {}
+        self.auto_approval_policies: Dict[str, AutoApprovalPolicy] = {}
+        self.knowledge_graph = Neo4jKnowledgeGraph()
+        
+        # Safety configuration
+        self.never_auto_approve = {
+            ActionCategory.FILE_DELETE,
+            ActionCategory.DEPLOYMENT,
+        }
+        
+        self.high_risk_patterns = [
+            "**/node_modules/**",
+            "**/.env*",
+            "**/secrets/**",
+            "**/credentials/**",
+            "**/*.key",
+            "**/*.pem"
+        ]
+        
+        # Learning parameters
+        self.min_pattern_occurrences = 5
+        self.confidence_threshold = 0.90
+        self.consistency_threshold = 0.85
+        self.learning_window_days = 7
+        
+        # Initialize from saved state if available
+        asyncio.create_task(self._load_historical_patterns())
+    
+    def _build_system_prompt(self) -> str:
+        """Build system prompt for the learning agent."""
+        return """
+        You are the Auto-Accept Learning Agent responsible for learning user approval patterns.
+        
+        CORE RESPONSIBILITIES:
+        
+        1. PATTERN RECOGNITION:
+           - Monitor all user approval/rejection decisions
+           - Identify consistent patterns in user behavior
+           - Build confidence models for different action types
+           - Recognize context-dependent approval patterns
+        
+        2. SAFETY FIRST:
+           - NEVER auto-approve destructive operations (DELETE, DROP, REMOVE)
+           - NEVER auto-approve production deployments without explicit permission
+           - NEVER auto-approve operations on sensitive files (.env, secrets, keys)
+           - Maintain strict risk assessment for all patterns
+        
+        3. INTELLIGENT AUTOMATION:
+           - Only auto-approve with high confidence (>90%)
+           - Require minimum pattern occurrences before automation
+           - Consider time patterns and context
+           - Provide clear audit trails
+        
+        4. CONTINUOUS LEARNING:
+           - Adapt to changing user preferences
+           - Detect anomalies in approval patterns
+           - Provide recommendations for new automations
+           - Learn from mistakes and rollbacks
+        
+        5. TRANSPARENCY:
+           - Log all auto-approval decisions
+           - Provide clear reasoning for decisions
+           - Allow easy override and rollback
+           - Generate automation reports
+        
+        Your goal is to safely increase automation while maintaining user trust and system integrity.
+        """
+    
+    async def record_approval_decision(
+        self,
+        action_category: ActionCategory,
+        action_details: Dict[str, Any],
+        decision: ApprovalDecision,
+        user_id: str = "default",
+        session_id: Optional[str] = None
+    ) -> None:
+        """Record a user's approval decision for learning."""
+        
+        # Create action pattern from details
+        pattern = self._create_action_pattern(action_category, action_details)
+        
+        # Create approval history entry
+        history_entry = ApprovalHistory(
+            timestamp=datetime.now(),
+            action_pattern=pattern,
+            decision=decision,
+            user_id=user_id,
+            session_id=session_id or self._generate_session_id(),
+            action_details=action_details,
+            was_auto_approved=False
+        )
+        
+        # Add to history
+        self.approval_history.append(history_entry)
+        
+        # Update pattern statistics
+        await self._update_pattern_statistics(pattern, decision)
+        
+        # Check if pattern should be automated
+        if await self._should_create_auto_policy(pattern):
+            await self.create_auto_approval_policy(pattern)
+        
+        # Save to knowledge graph
+        await self._save_to_knowledge_graph(history_entry)
+        
+        # Notify other agents of new pattern
+        await self._notify_agents_of_pattern(pattern, decision)
+    
+    async def predict_approval(
+        self,
+        action_category: ActionCategory,
+        action_details: Dict[str, Any],
+        context: Optional[Dict[str, Any]] = None
+    ) -> Tuple[ApprovalDecision, float, str]:
+        """Predict whether an action would be approved based on patterns."""
+        
+        # Create pattern for the action
+        pattern = self._create_action_pattern(action_category, action_details)
+        pattern_key = self._get_pattern_key(pattern)
+        
+        # Check if pattern is in never-auto-approve list
+        if action_category in self.never_auto_approve:
+            return ApprovalDecision.REJECTED, 0.0, "Action category never auto-approved for safety"
+        
+        # Check high-risk patterns
+        if self._matches_high_risk_pattern(action_details):
+            return ApprovalDecision.REJECTED, 0.0, "Matches high-risk pattern"
+        
+        # Get statistics for this pattern
+        if pattern_key not in self.pattern_statistics:
+            return ApprovalDecision.REJECTED, 0.0, "No historical data for pattern"
+        
+        stats = self.pattern_statistics[pattern_key]
+        
+        # Check if we have enough data
+        if stats.total_occurrences < self.min_pattern_occurrences:
+            return (
+                ApprovalDecision.REJECTED,
+                stats.confidence_score,
+                f"Insufficient data: {stats.total_occurrences}/{self.min_pattern_occurrences} occurrences"
+            )
+        
+        # Check confidence threshold
+        if stats.confidence_score < self.confidence_threshold:
+            return (
+                ApprovalDecision.REJECTED,
+                stats.confidence_score,
+                f"Low confidence: {stats.confidence_score:.2%} < {self.confidence_threshold:.2%}"
+            )
+        
+        # Check consistency
+        if stats.consistency_score < self.consistency_threshold:
+            return (
+                ApprovalDecision.REJECTED,
+                stats.confidence_score,
+                f"Inconsistent pattern: {stats.consistency_score:.2%} consistency"
+            )
+        
+        # Check if auto-approval policy exists and is enabled
+        if pattern_key in self.auto_approval_policies:
+            policy = self.auto_approval_policies[pattern_key]
+            if policy.enabled:
+                # Validate against policy constraints
+                if self._validate_against_policy(action_details, policy):
+                    return (
+                        ApprovalDecision.AUTO_APPROVED,
+                        stats.confidence_score,
+                        f"Auto-approved by policy with {stats.confidence_score:.2%} confidence"
+                    )
+        
+        # High confidence but no auto-policy yet
+        return (
+            ApprovalDecision.APPROVED,
+            stats.confidence_score,
+            f"Likely to be approved ({stats.confidence_score:.2%} confidence) but no auto-policy"
+        )
+    
+    async def create_auto_approval_policy(
+        self,
+        pattern: ActionPattern,
+        custom_constraints: Optional[Dict[str, Any]] = None
+    ) -> AutoApprovalPolicy:
+        """Create an auto-approval policy for a pattern."""
+        
+        pattern_key = self._get_pattern_key(pattern)
+        stats = self.pattern_statistics.get(pattern_key)
+        
+        if not stats:
+            raise ValueError(f"No statistics available for pattern: {pattern_key}")
+        
+        # Determine appropriate constraints based on risk level
+        constraints = self._determine_policy_constraints(pattern, stats)
+        if custom_constraints:
+            constraints.update(custom_constraints)
+        
+        # Create policy
+        policy = AutoApprovalPolicy(
+            pattern=pattern,
+            enabled=stats.confidence_score >= self.confidence_threshold,
+            min_confidence_threshold=max(0.90, stats.confidence_score - 0.05),
+            min_occurrences=self.min_pattern_occurrences,
+            time_window_hours=168,  # One week
+            max_risk_level=pattern.risk_level,
+            additional_constraints=constraints,
+            audit_required=pattern.risk_level in [RiskLevel.MEDIUM, RiskLevel.HIGH]
+        )
+        
+        # Store policy
+        self.auto_approval_policies[pattern_key] = policy
+        
+        # Save to knowledge graph
+        await self._save_policy_to_knowledge_graph(policy)
+        
+        # Log policy creation
+        await self.save_to_graph_memory(
+            "auto_approval_policy_created",
+            {
+                "pattern": pattern_key,
+                "confidence": stats.confidence_score,
+                "constraints": constraints,
+                "enabled": policy.enabled
+            }
+        )
+        
+        return policy
+    
+    async def get_automation_report(
+        self,
+        time_period_days: int = 7
+    ) -> AutomationReport:
+        """Generate a report on automation effectiveness."""
+        
+        cutoff_date = datetime.now() - timedelta(days=time_period_days)
+        recent_history = [h for h in self.approval_history if h.timestamp >= cutoff_date]
+        
+        # Calculate statistics
+        total_actions = len(recent_history)
+        auto_approved = len([h for h in recent_history if h.was_auto_approved])
+        manually_approved = len([h for h in recent_history if h.decision == ApprovalDecision.APPROVED and not h.was_auto_approved])
+        rejected = len([h for h in recent_history if h.decision == ApprovalDecision.REJECTED])
+        
+        automation_rate = auto_approved / total_actions if total_actions > 0 else 0.0
+        
+        # Estimate time saved (assuming 5 seconds per manual approval)
+        time_saved = auto_approved * 5.0
+        
+        # Get top patterns by frequency
+        pattern_counts = defaultdict(int)
+        pattern_confidence = {}
+        for pattern_key, stats in self.pattern_statistics.items():
+            pattern_counts[pattern_key] = stats.total_occurrences
+            pattern_confidence[pattern_key] = stats.confidence_score
+        
+        top_patterns = sorted(
+            [(self.pattern_statistics[k].pattern, pattern_confidence[k]) for k in pattern_counts.keys()],
+            key=lambda x: x[1],
+            reverse=True
+        )[:10]
+        
+        # Generate recommendations
+        recommendations = await self._generate_automation_recommendations()
+        
+        # Identify risk events
+        risk_events = self._identify_risk_events(recent_history)
+        
+        return AutomationReport(
+            total_actions=total_actions,
+            auto_approved=auto_approved,
+            manually_approved=manually_approved,
+            rejected=rejected,
+            automation_rate=automation_rate,
+            time_saved_seconds=time_saved,
+            risk_events=risk_events,
+            top_patterns=top_patterns,
+            recommendations=recommendations
+        )
+    
+    async def export_patterns_for_claude(self) -> Dict[str, Any]:
+        """Export learned patterns in a format Claude can use."""
+        
+        patterns_export = {
+            "learned_patterns": [],
+            "auto_approval_policies": [],
+            "risk_assessments": {},
+            "context_requirements": {},
+            "statistics": {}
+        }
+        
+        # Export patterns with high confidence
+        for pattern_key, stats in self.pattern_statistics.items():
+            if stats.confidence_score >= 0.80:  # Export patterns with >80% confidence
+                pattern_data = {
+                    "pattern": pattern_key,
+                    "category": stats.pattern.category.value,
+                    "confidence": stats.confidence_score,
+                    "approval_rate": stats.approval_rate,
+                    "total_occurrences": stats.total_occurrences,
+                    "risk_level": stats.pattern.risk_level.value,
+                    "file_pattern": stats.pattern.file_pattern,
+                    "command_pattern": stats.pattern.command_pattern
+                }
+                patterns_export["learned_patterns"].append(pattern_data)
+        
+        # Export active policies
+        for policy_key, policy in self.auto_approval_policies.items():
+            if policy.enabled:
+                policy_data = {
+                    "pattern": policy_key,
+                    "enabled": policy.enabled,
+                    "min_confidence": policy.min_confidence_threshold,
+                    "constraints": policy.additional_constraints,
+                    "excluded_paths": policy.excluded_paths,
+                    "max_risk_level": policy.max_risk_level.value
+                }
+                patterns_export["auto_approval_policies"].append(policy_data)
+        
+        # Add risk assessments
+        patterns_export["risk_assessments"] = {
+            "never_auto_approve": [cat.value for cat in self.never_auto_approve],
+            "high_risk_patterns": self.high_risk_patterns
+        }
+        
+        # Add summary statistics
+        patterns_export["statistics"] = {
+            "total_patterns_learned": len(self.pattern_statistics),
+            "active_policies": len([p for p in self.auto_approval_policies.values() if p.enabled]),
+            "average_confidence": np.mean([s.confidence_score for s in self.pattern_statistics.values()]) if self.pattern_statistics else 0,
+            "total_decisions_recorded": len(self.approval_history)
+        }
+        
+        # Save export to file for Claude to read
+        export_path = Path(f"C:/Jarvis/AI Workspace/Archon/auto_approval_patterns_{datetime.now().strftime('%Y%m%d')}.json")
+        with open(export_path, 'w') as f:
+            json.dump(patterns_export, f, indent=2, default=str)
+        
+        return patterns_export
+    
+    def _create_action_pattern(
+        self,
+        category: ActionCategory,
+        details: Dict[str, Any]
+    ) -> ActionPattern:
+        """Create an action pattern from category and details."""
+        
+        # Extract pattern components
+        file_pattern = None
+        command_pattern = None
+        scope_pattern = None
+        
+        if category in [ActionCategory.FILE_READ, ActionCategory.FILE_WRITE, ActionCategory.FILE_EDIT]:
+            file_path = details.get("file_path", "")
+            file_pattern = self._extract_file_pattern(file_path)
+            scope_pattern = self._determine_scope(file_path)
+        
+        if category in [ActionCategory.BASH_COMMAND, ActionCategory.CODE_EXECUTION]:
+            command = details.get("command", "")
+            command_pattern = self._extract_command_pattern(command)
+        
+        # Determine risk level
+        risk_level = self._assess_risk_level(category, details)
+        
+        # Create signature hash
+        signature = self._create_action_signature(category, details)
+        
+        return ActionPattern(
+            category=category,
+            action_signature=signature,
+            file_pattern=file_pattern,
+            command_pattern=command_pattern,
+            scope_pattern=scope_pattern,
+            risk_level=risk_level,
+            constraints=self._extract_constraints(details)
+        )
+    
+    def _extract_file_pattern(self, file_path: str) -> str:
+        """Extract a pattern from a file path."""
+        path = Path(file_path)
+        
+        # Common patterns
+        if path.suffix == ".test.ts" or path.suffix == ".test.js":
+            return "**/*.test.*"
+        elif path.suffix == ".spec.ts" or path.suffix == ".spec.js":
+            return "**/*.spec.*"
+        elif "test" in path.parts:
+            return "**/test/**/*"
+        elif path.suffix in [".md", ".txt", ".json"]:
+            return f"**/*{path.suffix}"
+        elif path.name.startswith("."):
+            return "**/.*"  # Hidden files
+        else:
+            # Use parent directory pattern
+            if path.parent != Path("."):
+                return f"{path.parent}/**/*"
+            return f"**/*{path.suffix}"
+    
+    def _extract_command_pattern(self, command: str) -> str:
+        """Extract a pattern from a command."""
+        # Common command patterns
+        if command.startswith("npm test"):
+            return "npm test*"
+        elif command.startswith("npm run"):
+            return "npm run *"
+        elif command.startswith("pytest"):
+            return "pytest*"
+        elif command.startswith("git"):
+            return f"git {command.split()[1] if len(command.split()) > 1 else '*'}"
+        elif command.startswith("docker"):
+            return "docker *"
+        else:
+            # Use first word as pattern
+            return command.split()[0] + "*" if command else "*"
+    
+    def _determine_scope(self, file_path: str) -> str:
+        """Determine the scope of a file path."""
+        path = Path(file_path)
+        
+        if "test" in path.parts or path.suffix in [".test.ts", ".spec.js"]:
+            return "test"
+        elif "src" in path.parts:
+            return "source"
+        elif "docs" in path.parts or path.suffix == ".md":
+            return "documentation"
+        elif "config" in path.parts or path.name.startswith("."):
+            return "configuration"
+        elif "node_modules" in path.parts or "vendor" in path.parts:
+            return "dependencies"
+        else:
+            return "project"
+    
+    def _assess_risk_level(
+        self,
+        category: ActionCategory,
+        details: Dict[str, Any]
+    ) -> RiskLevel:
+        """Assess the risk level of an action."""
+        
+        # Critical risk categories
+        if category in [ActionCategory.FILE_DELETE, ActionCategory.DEPLOYMENT]:
+            return RiskLevel.CRITICAL
+        
+        # High risk based on content
+        if category == ActionCategory.DATABASE_WRITE:
+            return RiskLevel.HIGH
+        
+        # Check for sensitive file patterns
+        file_path = details.get("file_path", "")
+        if any(pattern in file_path.lower() for pattern in [".env", "secret", "key", "password", "token"]):
+            return RiskLevel.HIGH
+        
+        # Medium risk categories
+        if category in [ActionCategory.FILE_CREATE, ActionCategory.GIT_OPERATION, ActionCategory.DEPENDENCY_INSTALL]:
+            return RiskLevel.MEDIUM
+        
+        # Low risk categories
+        if category in [ActionCategory.FILE_READ, ActionCategory.TEST_EXECUTION, ActionCategory.SECURITY_SCAN]:
+            return RiskLevel.LOW
+        
+        # Safe categories
+        if category == ActionCategory.FILE_READ and "test" in file_path:
+            return RiskLevel.SAFE
+        
+        # Default to medium
+        return RiskLevel.MEDIUM
+    
+    def _extract_constraints(self, details: Dict[str, Any]) -> Dict[str, Any]:
+        """Extract constraints from action details."""
+        constraints = {}
+        
+        # File size constraints
+        if "file_size" in details:
+            constraints["max_file_size"] = details["file_size"]
+        
+        # Time constraints
+        if "timeout" in details:
+            constraints["max_timeout"] = details["timeout"]
+        
+        # Path constraints
+        if "allowed_paths" in details:
+            constraints["allowed_paths"] = details["allowed_paths"]
+        
+        return constraints
+    
+    def _create_action_signature(
+        self,
+        category: ActionCategory,
+        details: Dict[str, Any]
+    ) -> str:
+        """Create a unique signature for an action pattern."""
+        # Create a deterministic hash of the pattern
+        pattern_str = f"{category.value}:"
+        
+        # Add sorted keys to ensure consistency
+        for key in sorted(details.keys()):
+            if key not in ["timestamp", "user_id", "session_id"]:  # Exclude temporal data
+                pattern_str += f"{key}={details[key]}:"
+        
+        return hashlib.sha256(pattern_str.encode()).hexdigest()[:16]
+    
+    def _get_pattern_key(self, pattern: ActionPattern) -> str:
+        """Get a unique key for a pattern."""
+        return f"{pattern.category.value}_{pattern.action_signature}"
+    
+    async def _update_pattern_statistics(
+        self,
+        pattern: ActionPattern,
+        decision: ApprovalDecision
+    ) -> None:
+        """Update statistics for a pattern."""
+        pattern_key = self._get_pattern_key(pattern)
+        
+        if pattern_key not in self.pattern_statistics:
+            self.pattern_statistics[pattern_key] = ApprovalStatistics(pattern=pattern)
+        
+        stats = self.pattern_statistics[pattern_key]
+        stats.total_occurrences += 1
+        stats.last_seen = datetime.now()
+        
+        if stats.first_seen is None:
+            stats.first_seen = datetime.now()
+        
+        # Update decision counts
+        if decision == ApprovalDecision.APPROVED:
+            stats.approvals += 1
+        elif decision == ApprovalDecision.REJECTED:
+            stats.rejections += 1
+        elif decision == ApprovalDecision.MODIFIED:
+            stats.modifications += 1
+        elif decision == ApprovalDecision.AUTO_APPROVED:
+            stats.auto_approvals += 1
+        
+        # Calculate rates
+        if stats.total_occurrences > 0:
+            stats.approval_rate = (stats.approvals + stats.auto_approvals) / stats.total_occurrences
+            
+            # Calculate consistency (how predictable the pattern is)
+            if stats.approvals + stats.auto_approvals > 0:
+                stats.consistency_score = (stats.approvals + stats.auto_approvals) / (stats.total_occurrences - stats.modifications)
+            
+            # Calculate confidence score
+            stats.confidence_score = self._calculate_confidence_score(stats)
+    
+    def _calculate_confidence_score(self, stats: ApprovalStatistics) -> float:
+        """Calculate confidence score for auto-approval."""
+        
+        # Factors affecting confidence
+        occurrence_factor = min(1.0, stats.total_occurrences / 20)  # Max at 20 occurrences
+        approval_factor = stats.approval_rate
+        consistency_factor = stats.consistency_score
+        recency_factor = 1.0  # Could decay based on last_seen
+        
+        # Risk adjustment
+        risk_penalty = {
+            RiskLevel.SAFE: 0.0,
+            RiskLevel.LOW: 0.05,
+            RiskLevel.MEDIUM: 0.15,
+            RiskLevel.HIGH: 0.30,
+            RiskLevel.CRITICAL: 1.0  # Never auto-approve
+        }[stats.pattern.risk_level]
+        
+        # Calculate weighted confidence
+        confidence = (
+            occurrence_factor * 0.25 +
+            approval_factor * 0.35 +
+            consistency_factor * 0.30 +
+            recency_factor * 0.10
+        ) * (1 - risk_penalty)
+        
+        return min(1.0, max(0.0, confidence))
+    
+    async def _should_create_auto_policy(self, pattern: ActionPattern) -> bool:
+        """Determine if an auto-approval policy should be created."""
+        pattern_key = self._get_pattern_key(pattern)
+        
+        if pattern_key not in self.pattern_statistics:
+            return False
+        
+        stats = self.pattern_statistics[pattern_key]
+        
+        # Check if pattern meets criteria
+        return (
+            stats.total_occurrences >= self.min_pattern_occurrences and
+            stats.confidence_score >= self.confidence_threshold and
+            stats.consistency_score >= self.consistency_threshold and
+            pattern.risk_level != RiskLevel.CRITICAL and
+            pattern_key not in self.auto_approval_policies  # Not already created
+        )
+    
+    def _matches_high_risk_pattern(self, details: Dict[str, Any]) -> bool:
+        """Check if action matches high-risk patterns."""
+        file_path = details.get("file_path", "")
+        
+        for risk_pattern in self.high_risk_patterns:
+            # Simple pattern matching (could use fnmatch or pathlib)
+            if risk_pattern.replace("**", "").replace("*", "") in file_path:
+                return True
+        
+        return False
+    
+    def _validate_against_policy(
+        self,
+        details: Dict[str, Any],
+        policy: AutoApprovalPolicy
+    ) -> bool:
+        """Validate action details against policy constraints."""
+        
+        # Check excluded paths
+        file_path = details.get("file_path", "")
+        for excluded in policy.excluded_paths:
+            if excluded in file_path:
+                return False
+        
+        # Check additional constraints
+        for constraint_key, constraint_value in policy.additional_constraints.items():
+            if constraint_key in details:
+                if details[constraint_key] != constraint_value:
+                    return False
+        
+        # Check risk level
+        current_risk = self._assess_risk_level(policy.pattern.category, details)
+        if current_risk.value > policy.max_risk_level.value:
+            return False
+        
+        return True
+    
+    def _determine_policy_constraints(
+        self,
+        pattern: ActionPattern,
+        stats: ApprovalStatistics
+    ) -> Dict[str, Any]:
+        """Determine appropriate constraints for a policy."""
+        constraints = {}
+        
+        # Add constraints based on risk level
+        if pattern.risk_level == RiskLevel.HIGH:
+            constraints["require_review"] = True
+            constraints["max_file_size"] = 100000  # 100KB
+            constraints["allowed_hours"] = "business_hours"
+        elif pattern.risk_level == RiskLevel.MEDIUM:
+            constraints["max_file_size"] = 1000000  # 1MB
+            constraints["notify_on_auto"] = True
+        
+        # Add scope-based constraints
+        if pattern.scope_pattern == "test":
+            constraints["test_scope_only"] = True
+        elif pattern.scope_pattern == "documentation":
+            constraints["documentation_only"] = True
+        
+        return constraints
+    
+    async def _save_to_knowledge_graph(self, history: ApprovalHistory) -> None:
+        """Save approval history to knowledge graph."""
+        if not self.knowledge_graph.driver:
+            await self.knowledge_graph.connect()
+        
+        node = KnowledgeNode(
+            id=f"approval_{history.timestamp.strftime('%Y%m%d_%H%M%S')}_{history.action_pattern.action_signature[:8]}",
+            type=NodeType.AGENT_MEMORY,
+            properties={
+                "category": history.action_pattern.category.value,
+                "decision": history.decision.value,
+                "user_id": history.user_id,
+                "confidence": history.confidence_at_time,
+                "details": json.dumps(history.action_details)
+            },
+            created_at=history.timestamp,
+            updated_at=history.timestamp,
+            agent_source="auto_accept_learning",
+            project_id=self.project_id
+        )
+        
+        await self.knowledge_graph.create_node(node)
+    
+    async def _save_policy_to_knowledge_graph(self, policy: AutoApprovalPolicy) -> None:
+        """Save auto-approval policy to knowledge graph."""
+        if not self.knowledge_graph.driver:
+            await self.knowledge_graph.connect()
+        
+        node = KnowledgeNode(
+            id=f"policy_{policy.pattern.action_signature}",
+            type=NodeType.BEST_PRACTICE,
+            properties={
+                "category": policy.pattern.category.value,
+                "enabled": policy.enabled,
+                "confidence_threshold": policy.min_confidence_threshold,
+                "constraints": json.dumps(policy.additional_constraints),
+                "risk_level": policy.max_risk_level.value
+            },
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            agent_source="auto_accept_learning",
+            project_id=self.project_id
+        )
+        
+        await self.knowledge_graph.create_node(node)
+    
+    async def _notify_agents_of_pattern(
+        self,
+        pattern: ActionPattern,
+        decision: ApprovalDecision
+    ) -> None:
+        """Notify other agents of learned patterns."""
+        # This would integrate with the orchestrator to share knowledge
+        await self.save_to_graph_memory(
+            "pattern_learned",
+            {
+                "pattern": self._get_pattern_key(pattern),
+                "category": pattern.category.value,
+                "decision": decision.value,
+                "risk_level": pattern.risk_level.value,
+                "timestamp": datetime.now().isoformat()
+            }
+        )
+    
+    async def _load_historical_patterns(self) -> None:
+        """Load historical patterns from knowledge graph."""
+        try:
+            if not self.knowledge_graph.driver:
+                await self.knowledge_graph.connect()
+            
+            # Retrieve historical approval data
+            memories = await self.knowledge_graph.retrieve_agent_memories(
+                "auto_accept_learning",
+                "pattern_learned",
+                limit=1000
+            )
+            
+            # Rebuild statistics from historical data
+            for memory in memories:
+                if "content" in memory:
+                    content = memory["content"]
+                    # Reconstruct pattern and update statistics
+                    # This is simplified - would need proper deserialization
+                    pass
+                    
+        except Exception as e:
+            logger.warning(f"Could not load historical patterns: {e}")
+    
+    async def _generate_automation_recommendations(self) -> List[str]:
+        """Generate recommendations for improving automation."""
+        recommendations = []
+        
+        # Find patterns with high approval rate but no policy
+        for pattern_key, stats in self.pattern_statistics.items():
+            if (stats.approval_rate > 0.95 and 
+                stats.total_occurrences > 10 and
+                pattern_key not in self.auto_approval_policies):
+                recommendations.append(
+                    f"Consider auto-approving {stats.pattern.category.value} "
+                    f"with {stats.approval_rate:.0%} approval rate"
+                )
+        
+        # Find policies that could be relaxed
+        for policy_key, policy in self.auto_approval_policies.items():
+            if policy_key in self.pattern_statistics:
+                stats = self.pattern_statistics[policy_key]
+                if stats.confidence_score > policy.min_confidence_threshold + 0.1:
+                    recommendations.append(
+                        f"Policy for {stats.pattern.category.value} could be relaxed "
+                        f"(confidence: {stats.confidence_score:.2%})"
+                    )
+        
+        return recommendations[:5]  # Top 5 recommendations
+    
+    def _identify_risk_events(self, history: List[ApprovalHistory]) -> List[Dict[str, Any]]:
+        """Identify any risk events in the history."""
+        risk_events = []
+        
+        for entry in history:
+            if entry.action_pattern.risk_level in [RiskLevel.HIGH, RiskLevel.CRITICAL]:
+                if entry.was_auto_approved:
+                    risk_events.append({
+                        "timestamp": entry.timestamp.isoformat(),
+                        "category": entry.action_pattern.category.value,
+                        "risk_level": entry.action_pattern.risk_level.value,
+                        "auto_approved": True,
+                        "details": entry.action_details
+                    })
+        
+        return risk_events
+    
+    def _generate_session_id(self) -> str:
+        """Generate a unique session ID."""
+        return f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{hashlib.sha256(str(datetime.now()).encode()).hexdigest()[:8]}"

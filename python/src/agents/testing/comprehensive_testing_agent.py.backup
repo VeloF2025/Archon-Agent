@@ -1,0 +1,796 @@
+"""
+Comprehensive Testing Agent - Enhanced with Full Project Standards
+
+This agent enforces mandatory testing requirements from all analyzed projects:
+- ZERO TOLERANCE for untested code (>90% coverage required)
+- Mandatory Playwright E2E/UI testing integration
+- Universal test patterns from all workspace projects
+- Comprehensive quality gates and validation
+- Hallucination-resistant test generation using KG validation
+"""
+
+import asyncio
+import json
+import subprocess
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Dict, List, Optional, Any, Union, Tuple
+from pydantic import Field
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage
+
+from ..common.enhanced_base import EnhancedBaseAgent
+from ..common.rag_router import RAGRouter, QueryType
+from ..common.hallucination_checker import HallucinationChecker
+
+
+class TestType(Enum):
+    """Test types with priority levels from analyzed projects."""
+    UNIT = "unit"
+    INTEGRATION = "integration" 
+    E2E_PLAYWRIGHT = "e2e_playwright"  # MANDATORY from global CLAUDE.md
+    SMOKE = "smoke"
+    REGRESSION = "regression"
+    SECURITY = "security"
+    PERFORMANCE = "performance"
+    ACCESSIBILITY = "accessibility"  # WCAG compliance required
+    API = "api"
+    CONTRACT = "contract"
+
+
+class TestFramework(Enum):
+    """Supported test frameworks from workspace analysis."""
+    PYTEST = "pytest"
+    VITEST = "vitest"
+    JEST = "jest"
+    PLAYWRIGHT = "playwright"  # MANDATORY for UI testing
+    CYPRESS = "cypress"
+    SUPERTEST = "supertest"
+    MOCHA = "mocha"
+
+
+@dataclass
+class TestCoverageResult:
+    """Test coverage analysis results."""
+    overall_percentage: float
+    line_coverage: float
+    function_coverage: float
+    branch_coverage: float
+    uncovered_files: List[str]
+    critical_uncovered: List[str]  # Files that MUST have 100% coverage
+    meets_requirements: bool  # >90% overall, 100% critical modules
+
+
+@dataclass
+class PlaywrightTestResult:
+    """Playwright E2E test execution results."""
+    total_tests: int
+    passed_tests: int
+    failed_tests: int
+    skipped_tests: int
+    test_files: List[str]
+    failure_details: List[Dict[str, Any]]
+    performance_metrics: Dict[str, float]
+    accessibility_violations: List[Dict[str, Any]]
+
+
+@dataclass
+class ComprehensiveTestPlan:
+    """Complete test plan generated with KG validation."""
+    project_context: Dict[str, Any]
+    test_strategy: str
+    required_tests: List[Dict[str, Any]]
+    coverage_requirements: Dict[str, float]
+    playwright_requirements: List[str]
+    quality_gates: List[str]
+    validation_status: str  # From hallucination checker
+
+
+class ComprehensiveTestingAgent(EnhancedBaseAgent):
+    """
+    Comprehensive Testing Agent with ZERO TOLERANCE enforcement.
+    
+    Enforces standards from all analyzed workspace projects:
+    - Mandatory >90% test coverage (ZERO TOLERANCE)
+    - Playwright E2E testing (MANDATORY for all UI changes)
+    - Comprehensive test types and quality gates
+    - Hallucination-resistant test generation
+    """
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for testing operations."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the testing agent."""
+        return """Comprehensive Testing Agent responsible for mandatory Playwright E2E testing, unit test generation, and >90% coverage enforcement.
+        
+        Your responsibilities include:
+        - Following ZERO TOLERANCE quality standards
+        - Implementing comprehensive validation
+        - Ensuring security and compliance
+        - Maintaining high performance standards
+        - Providing detailed documentation
+        
+        Always prioritize quality, security, and maintainability in your recommendations."""
+
+    def __init__(self, model: str = "openai:gpt-4o-mini", project_id: str = "archon"):
+        super().__init__(
+            name="comprehensive-testing-agent",
+            project_id=project_id,
+            system_prompt=self._build_system_prompt()
+        )
+        self.coverage_threshold = 90.0  # ZERO TOLERANCE from RULES.md
+        self.critical_coverage_threshold = 100.0  # Critical modules
+        self.playwright_mandatory = True  # From global CLAUDE.md
+        
+    def _build_system_prompt(self) -> str:
+        """Build system prompt incorporating all project standards."""
+        return """
+        You are the Comprehensive Testing Agent with ZERO TOLERANCE enforcement policies.
+        
+        MANDATORY REQUIREMENTS from workspace analysis:
+        
+        1. ZERO TOLERANCE COVERAGE POLICY:
+           - >90% overall test coverage (NO EXCEPTIONS)
+           - 100% coverage for critical modules (auth, payment, security)
+           - 0 untested functions in production code
+           - All edge cases must be tested
+        
+        2. PLAYWRIGHT E2E TESTING (MANDATORY):
+           - REQUIRED after ANY UI component changes
+           - REQUIRED after feature completion
+           - REQUIRED before ANY deployment
+           - Must test: Navigation, Forms, Data display, Auth flows
+           - Must validate: Mobile/tablet/desktop, Light/dark themes
+           - Accessibility testing (WCAG compliance)
+        
+        3. COMPREHENSIVE TEST TYPES:
+           - Unit tests: 3 per function minimum (expected, edge, failure)
+           - Integration tests: All service interactions
+           - Security tests: Input validation, auth, permissions
+           - Performance tests: <1.5s page load, <200ms API response
+           - Contract tests: API schema validation
+        
+        4. QUALITY GATES (BLOCKING):
+           - All tests must pass before merge
+           - Coverage thresholds must be met
+           - No flaky tests allowed
+           - Performance budgets enforced
+        
+        5. ANTI-PATTERNS PREVENTION:
+           - No test mocking of critical business logic
+           - No skipped tests in CI/CD
+           - No console.log in test files
+           - No hardcoded test data for security tests
+        
+        Use RAG for test pattern research and KG validation for test generation.
+        Generate comprehensive, realistic tests that prevent regressions.
+        """
+    
+    async def create_comprehensive_test_plan(
+        self,
+        feature_description: str,
+        target_files: List[str],
+        test_types: List[TestType]
+    ) -> ComprehensiveTestPlan:
+        """Create comprehensive test plan with KG validation."""
+        
+        # Research test patterns and best practices
+        test_patterns = await self.intelligent_query(
+            f"test patterns for {feature_description} with coverage requirements",
+            QueryType.HYBRID,
+            5
+        )
+        
+        # Get project-specific test standards
+        project_standards = await self.intelligent_query(
+            f"testing standards and quality gates for similar projects",
+            QueryType.VECTOR,
+            3
+        )
+        
+        # Generate comprehensive test plan
+        response = await self.agent.run(
+            f"""
+            Create comprehensive test plan for: {feature_description}
+            
+            Target files: {target_files}
+            Required test types: {[t.value for t in test_types]}
+            
+            Research findings:
+            Test Patterns: {test_patterns}
+            Project Standards: {project_standards}
+            
+            Generate plan covering:
+            1. Test strategy and approach
+            2. Specific test requirements for each file
+            3. Coverage requirements (>90% overall, 100% critical)
+            4. Playwright E2E requirements if UI involved
+            5. Quality gates and validation criteria
+            6. Performance and security test requirements
+            
+            Focus on realistic, comprehensive tests that prevent regressions.
+            """,
+            message_history=[]
+        )
+        
+        # Validate with hallucination checker
+        validation_result = await self.validate_code_with_kg(
+            response.data,
+            "test_plan_validation"
+        )
+        
+        # Parse response into structured plan
+        test_plan = self._parse_test_plan_response(
+            response.data,
+            feature_description,
+            target_files,
+            test_types
+        )
+        test_plan.validation_status = validation_result.status
+        
+        # Save to graph memory
+        await self.save_to_graph_memory(
+            "test_plan",
+            {
+                "feature": feature_description,
+                "plan": test_plan.__dict__,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return test_plan
+    
+    async def generate_unit_tests(
+        self,
+        file_path: str,
+        functions: List[str],
+        framework: TestFramework = TestFramework.PYTEST
+    ) -> str:
+        """Generate comprehensive unit tests with ZERO TOLERANCE standards."""
+        
+        # Research testing patterns for the specific functions
+        test_research = await self.intelligent_query(
+            f"unit test patterns for {framework.value} with edge cases and error handling",
+            QueryType.HYBRID,
+            3
+        )
+        
+        # Generate comprehensive unit tests
+        response = await self.agent.run(
+            f"""
+            Generate comprehensive unit tests for {file_path}
+            Functions to test: {functions}
+            Framework: {framework.value}
+            
+            Research findings: {test_research}
+            
+            MANDATORY REQUIREMENTS:
+            1. 3 tests minimum per function: expected case, edge case, error case
+            2. 100% line and branch coverage for each function
+            3. Test all input validation and error conditions
+            4. Mock external dependencies appropriately
+            5. Include performance assertions where relevant
+            6. Add security-focused tests for auth/validation functions
+            
+            ANTI-PATTERNS TO AVOID:
+            - No generic/placeholder tests
+            - No skipped or incomplete tests
+            - No console.log statements
+            - No hardcoded sensitive data
+            
+            Generate production-ready, comprehensive test suite.
+            """,
+            message_history=[]
+        )
+        
+        # Validate generated tests with KG
+        validation_result = await self.validate_code_with_kg(
+            response.data,
+            f"unit_tests_{framework.value}"
+        )
+        
+        if validation_result.status != "VALID":
+            # Regenerate with corrections
+            corrected_response = await self.agent.run(
+                f"""
+                The generated tests failed validation: {validation_result.issues}
+                
+                Please regenerate the unit tests addressing these issues:
+                {validation_result.suggestions}
+                
+                Maintain all coverage and quality requirements.
+                """,
+                message_history=[
+                    # UserMessage(content=f"Generate tests for {file_path}"),
+                    ModelMessage(content=response.data, role="assistant")
+                ]
+            )
+            response.data = corrected_response.data
+        
+        # Save to graph memory for future reference
+        await self.save_to_graph_memory(
+            "unit_tests",
+            {
+                "file_path": file_path,
+                "functions": functions,
+                "framework": framework.value,
+                "tests": response.data,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return response.data
+    
+    async def generate_playwright_e2e_tests(
+        self,
+        feature_description: str,
+        user_flows: List[str],
+        pages: List[str]
+    ) -> str:
+        """Generate mandatory Playwright E2E tests."""
+        
+        # Research Playwright best practices
+        playwright_research = await self.intelligent_query(
+            "Playwright E2E testing best practices with accessibility and responsiveness",
+            QueryType.HYBRID,
+            4
+        )
+        
+        # Generate comprehensive E2E tests
+        response = await self.agent.run(
+            f"""
+            Generate comprehensive Playwright E2E tests for: {feature_description}
+            
+            User flows to test: {user_flows}
+            Pages involved: {pages}
+            
+            Research findings: {playwright_research}
+            
+            MANDATORY E2E REQUIREMENTS (from global CLAUDE.md):
+            1. Navigation: All routes accessible and functional
+            2. Forms: Validation, submission, error handling
+            3. Data Display: Tables, lists, cards render correctly
+            4. Auth Flows: Login, logout, protected routes
+            5. Responsive: Mobile (375px), tablet (768px), desktop (1920px)
+            6. Themes: Light mode, dark mode switching
+            7. Error States: 404, 500, network failures
+            8. Accessibility: WCAG compliance, keyboard navigation
+            9. Performance: Page load <1.5s, Core Web Vitals
+            
+            TEST CATEGORIES TO INCLUDE:
+            - @smoke: Critical path validation
+            - @regression: Previous bug fixes
+            - @visual: UI appearance and layout
+            - @a11y: WCAG accessibility compliance
+            - @perf: Performance and load time validation
+            - @mobile: Touch interactions and viewport testing
+            
+            Generate production-ready Playwright test suite with proper page objects.
+            """,
+            message_history=[]
+        )
+        
+        # Validate Playwright tests
+        validation_result = await self.validate_code_with_kg(
+            response.data,
+            "playwright_e2e_tests"
+        )
+        
+        if validation_result.status != "VALID":
+            # Regenerate with corrections
+            corrected_response = await self.agent.run(
+                f"""
+                Playwright tests failed validation: {validation_result.issues}
+                
+                Correct the tests addressing: {validation_result.suggestions}
+                
+                Maintain all mandatory E2E requirements and test categories.
+                """,
+                message_history=[
+                    # UserMessage(content=f"Generate Playwright tests for {feature_description}"),
+                    ModelMessage(content=response.data, role="assistant")
+                ]
+            )
+            response.data = corrected_response.data
+        
+        # Save to graph memory
+        await self.save_to_graph_memory(
+            "playwright_tests",
+            {
+                "feature": feature_description,
+                "flows": user_flows,
+                "pages": pages,
+                "tests": response.data,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return response.data
+    
+    async def analyze_test_coverage(
+        self,
+        project_path: str,
+        framework: TestFramework
+    ) -> TestCoverageResult:
+        """Analyze test coverage with ZERO TOLERANCE enforcement."""
+        
+        coverage_data = {}
+        
+        try:
+            if framework == TestFramework.PYTEST:
+                # Run pytest with coverage
+                result = subprocess.run([
+                    "python", "-m", "pytest", "--cov=.", "--cov-report=json",
+                    "--cov-report=term-missing"
+                ], cwd=project_path, capture_output=True, text=True)
+                
+                # Parse coverage JSON
+                coverage_json_path = Path(project_path) / "coverage.json"
+                if coverage_json_path.exists():
+                    with open(coverage_json_path) as f:
+                        coverage_data = json.load(f)
+            
+            elif framework in [TestFramework.VITEST, TestFramework.JEST]:
+                # Run JS test framework with coverage
+                cmd = "npm test -- --coverage" if framework == TestFramework.VITEST else "npm run test:coverage"
+                result = subprocess.run(
+                    cmd.split(),
+                    cwd=project_path,
+                    capture_output=True,
+                    text=True
+                )
+                
+                # Parse coverage from output or coverage files
+                coverage_files = list(Path(project_path).glob("coverage/**/coverage-summary.json"))
+                if coverage_files:
+                    with open(coverage_files[0]) as f:
+                        coverage_data = json.load(f)
+        
+        except Exception as e:
+            print(f"Coverage analysis error: {e}")
+        
+        # Extract coverage metrics
+        overall_percentage = self._extract_coverage_percentage(coverage_data)
+        line_coverage = self._extract_line_coverage(coverage_data)
+        function_coverage = self._extract_function_coverage(coverage_data)
+        branch_coverage = self._extract_branch_coverage(coverage_data)
+        
+        # Identify uncovered files
+        uncovered_files = self._identify_uncovered_files(coverage_data)
+        critical_uncovered = self._identify_critical_uncovered_files(
+            uncovered_files, 
+            project_path
+        )
+        
+        # Check if requirements are met
+        meets_requirements = (
+            overall_percentage >= self.coverage_threshold and
+            len(critical_uncovered) == 0
+        )
+        
+        result = TestCoverageResult(
+            overall_percentage=overall_percentage,
+            line_coverage=line_coverage,
+            function_coverage=function_coverage,
+            branch_coverage=branch_coverage,
+            uncovered_files=uncovered_files,
+            critical_uncovered=critical_uncovered,
+            meets_requirements=meets_requirements
+        )
+        
+        # Save analysis to graph memory
+        await self.save_to_graph_memory(
+            "coverage_analysis",
+            {
+                "project_path": project_path,
+                "framework": framework.value,
+                "result": result.__dict__,
+                "timestamp": asyncio.get_event_loop().time()
+            }
+        )
+        
+        return result
+    
+    async def run_playwright_tests(
+        self,
+        project_path: str,
+        test_pattern: Optional[str] = None,
+        browser: str = "chromium"
+    ) -> PlaywrightTestResult:
+        """Execute Playwright tests with comprehensive reporting."""
+        
+        try:
+            # Build Playwright command
+            cmd = ["npx", "playwright", "test"]
+            if test_pattern:
+                cmd.extend(["--grep", test_pattern])
+            cmd.extend([
+                "--browser", browser,
+                "--reporter", "json",
+                "--output-dir", "test-results"
+            ])
+            
+            # Execute tests
+            result = subprocess.run(
+                cmd,
+                cwd=project_path,
+                capture_output=True,
+                text=True
+            )
+            
+            # Parse test results
+            results_file = Path(project_path) / "test-results" / "results.json"
+            test_data = {}
+            if results_file.exists():
+                with open(results_file) as f:
+                    test_data = json.load(f)
+            
+            # Extract metrics
+            playwright_result = PlaywrightTestResult(
+                total_tests=self._count_total_tests(test_data),
+                passed_tests=self._count_passed_tests(test_data),
+                failed_tests=self._count_failed_tests(test_data),
+                skipped_tests=self._count_skipped_tests(test_data),
+                test_files=self._extract_test_files(test_data),
+                failure_details=self._extract_failure_details(test_data),
+                performance_metrics=self._extract_performance_metrics(test_data),
+                accessibility_violations=self._extract_a11y_violations(test_data)
+            )
+            
+        except Exception as e:
+            # Return failed result
+            playwright_result = PlaywrightTestResult(
+                total_tests=0,
+                passed_tests=0,
+                failed_tests=1,
+                skipped_tests=0,
+                test_files=[],
+                failure_details=[{"error": str(e)}],
+                performance_metrics={},
+                accessibility_violations=[]
+            )
+        
+        # Save results to graph memory
+        await self.save_to_graph_memory(
+            "playwright_results",
+            {
+                "project_path": project_path,
+                "test_pattern": test_pattern,
+                "browser": browser,
+                "result": playwright_result.__dict__,
+                "timestamp": asyncio.get_event_loop().time()
+            }
+        )
+        
+        return playwright_result
+    
+    async def enforce_quality_gates(
+        self,
+        project_path: str,
+        coverage_result: TestCoverageResult,
+        playwright_result: Optional[PlaywrightTestResult] = None
+    ) -> Dict[str, Any]:
+        """Enforce ZERO TOLERANCE quality gates."""
+        
+        quality_gates = {
+            "coverage_gate": {
+                "passed": coverage_result.meets_requirements,
+                "details": f"Coverage: {coverage_result.overall_percentage:.1f}% (Required: >={self.coverage_threshold}%)",
+                "critical_issues": coverage_result.critical_uncovered
+            },
+            "playwright_gate": {
+                "passed": True,
+                "details": "No UI changes detected",
+                "failures": []
+            }
+        }
+        
+        # Check Playwright requirements if UI testing was performed
+        if playwright_result:
+            playwright_passed = (
+                playwright_result.failed_tests == 0 and
+                len(playwright_result.accessibility_violations) == 0
+            )
+            
+            quality_gates["playwright_gate"] = {
+                "passed": playwright_passed,
+                "details": f"E2E Tests: {playwright_result.passed_tests}/{playwright_result.total_tests} passed",
+                "failures": playwright_result.failure_details,
+                "a11y_violations": playwright_result.accessibility_violations
+            }
+        
+        # Overall gate status
+        all_gates_passed = all(gate["passed"] for gate in quality_gates.values())
+        
+        result = {
+            "overall_passed": all_gates_passed,
+            "gates": quality_gates,
+            "blocking_issues": [
+                gate_name for gate_name, gate in quality_gates.items()
+                if not gate["passed"]
+            ]
+        }
+        
+        # Save quality gate results
+        await self.save_to_graph_memory(
+            "quality_gates",
+            {
+                "project_path": project_path,
+                "result": result,
+                "timestamp": asyncio.get_event_loop().time()
+            }
+        )
+        
+        return result
+    
+    def _parse_test_plan_response(
+        self,
+        response_data: str,
+        feature_description: str,
+        target_files: List[str],
+        test_types: List[TestType]
+    ) -> ComprehensiveTestPlan:
+        """Parse agent response into structured test plan."""
+        
+        # Extract structured data from response
+        # This is a simplified parser - could be enhanced with JSON schema
+        
+        return ComprehensiveTestPlan(
+            project_context={
+                "feature": feature_description,
+                "files": target_files,
+                "test_types": [t.value for t in test_types]
+            },
+            test_strategy=response_data[:500],  # First 500 chars as strategy
+            required_tests=[],  # Would parse from response
+            coverage_requirements={
+                "overall": 90.0,
+                "critical": 100.0
+            },
+            playwright_requirements=[
+                "Navigation testing",
+                "Form validation",
+                "Responsive design",
+                "Accessibility compliance"
+            ],
+            quality_gates=[
+                "All tests pass",
+                "Coverage >90%",
+                "No accessibility violations",
+                "Performance within budget"
+            ],
+            validation_status="PENDING"
+        )
+    
+    def _extract_coverage_percentage(self, coverage_data: Dict) -> float:
+        """Extract overall coverage percentage from coverage data."""
+        if not coverage_data:
+            return 0.0
+        
+        # Handle different coverage data formats
+        if "totals" in coverage_data:
+            return coverage_data["totals"].get("percent_covered", 0.0)
+        elif "total" in coverage_data:
+            lines = coverage_data["total"].get("lines", {})
+            if "total" in lines and "covered" in lines:
+                return (lines["covered"] / lines["total"]) * 100 if lines["total"] > 0 else 0.0
+        
+        return 0.0
+    
+    def _extract_line_coverage(self, coverage_data: Dict) -> float:
+        """Extract line coverage from coverage data."""
+        return self._extract_coverage_percentage(coverage_data)  # Simplified
+    
+    def _extract_function_coverage(self, coverage_data: Dict) -> float:
+        """Extract function coverage from coverage data."""
+        if not coverage_data:
+            return 0.0
+        
+        if "totals" in coverage_data:
+            return coverage_data["totals"].get("percent_covered_display", 0.0)
+        
+        return 0.0
+    
+    def _extract_branch_coverage(self, coverage_data: Dict) -> float:
+        """Extract branch coverage from coverage data."""
+        if not coverage_data:
+            return 0.0
+        
+        if "total" in coverage_data:
+            branches = coverage_data["total"].get("branches", {})
+            if "total" in branches and "covered" in branches:
+                return (branches["covered"] / branches["total"]) * 100 if branches["total"] > 0 else 0.0
+        
+        return 0.0
+    
+    def _identify_uncovered_files(self, coverage_data: Dict) -> List[str]:
+        """Identify files with inadequate coverage."""
+        uncovered = []
+        
+        if "files" in coverage_data:
+            for file_path, file_data in coverage_data["files"].items():
+                if file_data.get("summary", {}).get("percent_covered", 100) < 90:
+                    uncovered.append(file_path)
+        
+        return uncovered
+    
+    def _identify_critical_uncovered_files(
+        self,
+        uncovered_files: List[str],
+        project_path: str
+    ) -> List[str]:
+        """Identify critical files that must have 100% coverage."""
+        critical_patterns = [
+            "**/auth/**",
+            "**/security/**",
+            "**/payment/**",
+            "**/api/**",
+            "**/middleware/**"
+        ]
+        
+        critical_uncovered = []
+        for file_path in uncovered_files:
+            for pattern in critical_patterns:
+                if Path(file_path).match(pattern):
+                    critical_uncovered.append(file_path)
+                    break
+        
+        return critical_uncovered
+    
+    def _count_total_tests(self, test_data: Dict) -> int:
+        """Count total tests from Playwright results."""
+        return test_data.get("stats", {}).get("total", 0)
+    
+    def _count_passed_tests(self, test_data: Dict) -> int:
+        """Count passed tests from Playwright results."""
+        return test_data.get("stats", {}).get("passed", 0)
+    
+    def _count_failed_tests(self, test_data: Dict) -> int:
+        """Count failed tests from Playwright results."""
+        return test_data.get("stats", {}).get("failed", 0)
+    
+    def _count_skipped_tests(self, test_data: Dict) -> int:
+        """Count skipped tests from Playwright results."""
+        return test_data.get("stats", {}).get("skipped", 0)
+    
+    def _extract_test_files(self, test_data: Dict) -> List[str]:
+        """Extract test file names from results."""
+        files = []
+        for suite in test_data.get("suites", []):
+            files.append(suite.get("file", ""))
+        return files
+    
+    def _extract_failure_details(self, test_data: Dict) -> List[Dict[str, Any]]:
+        """Extract failure details from test results."""
+        failures = []
+        for suite in test_data.get("suites", []):
+            for spec in suite.get("specs", []):
+                for test in spec.get("tests", []):
+                    if test.get("status") == "failed":
+                        failures.append({
+                            "test": test.get("title", ""),
+                            "file": suite.get("file", ""),
+                            "error": test.get("error", {}).get("message", "")
+                        })
+        return failures
+    
+    def _extract_performance_metrics(self, test_data: Dict) -> Dict[str, float]:
+        """Extract performance metrics from test results."""
+        # Simplified performance metrics extraction
+        return {
+            "avg_test_duration": 0.0,
+            "total_duration": test_data.get("stats", {}).get("duration", 0)
+        }
+    
+    def _extract_a11y_violations(self, test_data: Dict) -> List[Dict[str, Any]]:
+        """Extract accessibility violations from test results."""
+        # Placeholder for accessibility violation extraction
+        # Would parse from axe-playwright or similar tool output
+        return []

@@ -7,9 +7,10 @@ WORKDIR /app
 COPY requirements.agents.txt .
 RUN pip install --no-cache-dir -r requirements.agents.txt
 
-# Copy ONLY agents code - no dependencies on server code
+# Copy agents code and MCP modules (needed for tools verification)
 # Agents use MCP tools for all operations
 COPY src/agents/ src/agents/
+COPY src/mcp/ src/mcp/
 COPY src/__init__.py src/
 
 # Set environment variables

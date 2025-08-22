@@ -27,6 +27,22 @@ from pydantic import BaseModel
 from .document_agent import DocumentAgent
 from .rag_agent import RagAgent
 
+# Import comprehensive agents and systems
+from .context.context_manager_agent import ContextManagerAgent
+from .product.comprehensive_product_agent import ComprehensiveProductAgent
+from .builder.comprehensive_builder_agent import ComprehensiveBuilderAgent
+from .security.comprehensive_security_agent import ComprehensiveSecurityAgent
+from .testing.comprehensive_testing_agent import ComprehensiveTestingAgent
+from .ux.comprehensive_ux_agent import ComprehensiveUXAgent
+from .workflows.structured_workflow_system import StructuredWorkflowSystem
+from .orchestrator.langgraph_orchestrator import LangGraphOrchestrator
+from .automation.auto_accept_learning_agent import AutoAcceptLearningAgent
+from .architect.enhanced_architect import EnhancedArchitectAgent
+
+# Import Agent OS integration
+from .workflows.spec_driven_workflow import SpecDrivenWorkflowAgent
+from .commands.agent_os_commands import AgentOSCommands
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -36,7 +52,7 @@ logger = logging.getLogger(__name__)
 class AgentRequest(BaseModel):
     """Request model for agent interactions"""
 
-    agent_type: str  # "document", "rag", etc.
+    agent_type: str  # "document", "rag", "context", "product", etc.
     prompt: str
     context: dict[str, Any] | None = None
     options: dict[str, Any] | None = None
@@ -51,10 +67,28 @@ class AgentResponse(BaseModel):
     metadata: dict[str, Any] | None = None
 
 
-# Agent registry
+# Agent registry - includes all comprehensive agents
 AVAILABLE_AGENTS = {
+    # Original agents
     "document": DocumentAgent,
     "rag": RagAgent,
+    
+    # Enhanced agents with Agent-OS patterns
+    "context": ContextManagerAgent,
+    "product": ComprehensiveProductAgent,
+    "builder": ComprehensiveBuilderAgent,
+    "security": ComprehensiveSecurityAgent,
+    "testing": ComprehensiveTestingAgent,
+    "ux": ComprehensiveUXAgent,
+    "architect": EnhancedArchitectAgent,
+    
+    # Systems
+    "workflow": StructuredWorkflowSystem,
+    "orchestrator": LangGraphOrchestrator,
+    "automation": AutoAcceptLearningAgent,
+    
+    # Agent OS Integration
+    "spec_workflow": SpecDrivenWorkflowAgent,
 }
 
 # Global credentials storage
@@ -119,6 +153,20 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Failed to fetch credentials: {e}")
         # Continue with defaults if we can't get credentials
+    
+    # Initialize all enhanced agents and systems
+    try:
+        from .initialize_agents import ensure_agents_initialized
+        initializer = await ensure_agents_initialized(project_id="archon")
+        status = initializer.get_status()
+        
+        if status["ready"]:
+            logger.info("✅ All agent systems initialized and ready")
+        else:
+            logger.warning(f"⚠️ Some agent systems failed to initialize: {status}")
+    except Exception as e:
+        logger.error(f"Failed to initialize agent systems: {e}")
+        # Continue anyway - basic agents will still work
 
     # Initialize agents with fetched credentials
     app.state.agents = {}
@@ -281,6 +329,133 @@ async def stream_agent(agent_type: str, request: AgentRequest):
             "X-Accel-Buffering": "no",  # Disable Nginx buffering
         },
     )
+
+
+# Agent OS Commands Integration
+
+@app.post("/agent-os/analyze-product")
+async def analyze_product_endpoint(request: dict):
+    """
+    Analyze existing codebase and project structure.
+    
+    Equivalent to: @.agent-os/instructions/core/analyze-product.md
+    """
+    # Create new instance for each request to ensure correct project context
+    project_id = request.get("project_id", "archon")
+    project_path = request.get("project_path", ".")
+    agent_os_commands = AgentOSCommands(project_id, project_path)
+    
+    user_requirements = request.get("user_requirements", "")
+    result = await agent_os_commands.analyze_product(user_requirements)
+    return result
+
+@app.post("/agent-os/create-spec")
+async def create_spec_endpoint(request: dict):
+    """
+    Create detailed technical specification for a feature.
+    
+    Equivalent to: @.agent-os/instructions/core/create-spec.md
+    """
+    # Create new instance for each request to ensure correct project context
+    project_id = request.get("project_id", "archon") 
+    project_path = request.get("project_path", ".")
+    agent_os_commands = AgentOSCommands(project_id, project_path)
+    
+    feature_description = request.get("feature_description", "")
+    if not feature_description:
+        return {
+            "success": False,
+            "message": "feature_description is required",
+            "data": {}
+        }
+    
+    result = await agent_os_commands.create_spec(feature_description)
+    return result
+
+@app.post("/agent-os/create-tasks")
+async def create_tasks_endpoint(request: dict):
+    """
+    Break specification into actionable development tasks.
+    
+    Equivalent to: @.agent-os/instructions/core/create-tasks.md
+    """
+    # Create new instance for each request to ensure correct project context
+    project_id = request.get("project_id", "archon")
+    project_path = request.get("project_path", ".")
+    agent_os_commands = AgentOSCommands(project_id, project_path)
+    
+    result = await agent_os_commands.create_tasks()
+    return result
+
+@app.post("/agent-os/execute-tasks")
+async def execute_tasks_endpoint(request: dict):
+    """
+    Execute tasks with specialized agents in parallel.
+    
+    Equivalent to: @.agent-os/instructions/core/execute-tasks.md
+    """
+    # Create new instance for each request to ensure correct project context
+    project_id = request.get("project_id", "archon")
+    project_path = request.get("project_path", ".")
+    agent_os_commands = AgentOSCommands(project_id, project_path)
+    
+    result = await agent_os_commands.execute_tasks()
+    return result
+
+@app.post("/agent-os/complete-tasks")
+async def complete_tasks_endpoint(request: dict):
+    """
+    Validate completion with quality gates and finalization.
+    
+    Equivalent to: @.agent-os/instructions/core/complete-tasks.md
+    """
+    # Create new instance for each request to ensure correct project context
+    project_id = request.get("project_id", "archon")
+    project_path = request.get("project_path", ".")
+    agent_os_commands = AgentOSCommands(project_id, project_path)
+    
+    result = await agent_os_commands.complete_tasks()
+    return result
+
+@app.post("/agent-os/workflow")
+async def full_workflow_endpoint(request: dict):
+    """
+    Run complete spec-driven development workflow.
+    
+    Executes all Agent OS phases:
+    1. analyze-product
+    2. create-spec
+    3. create-tasks
+    4. execute-tasks  
+    5. complete-tasks
+    """
+    # Create new instance for each request to ensure correct project context
+    project_id = request.get("project_id", "archon")
+    project_path = request.get("project_path", ".")
+    agent_os_commands = AgentOSCommands(project_id, project_path)
+    
+    feature_description = request.get("feature_description", "")
+    user_requirements = request.get("user_requirements", "")
+    
+    if not feature_description:
+        return {
+            "success": False,
+            "message": "feature_description is required",
+            "data": {}
+        }
+    
+    result = await agent_os_commands.run_full_workflow(feature_description, user_requirements)
+    return result
+
+@app.get("/agent-os/status")
+async def workflow_status_endpoint():
+    """Get current Agent OS workflow status and progress."""
+    return {
+        "project_id": "multi-project-support",
+        "workflow_state": {},
+        "current_phase": "ready",
+        "message": "Agent OS ready - project context determined per request"
+    }
 
 
 # Main entry point

@@ -316,12 +316,15 @@ class RagAgent(BaseAgent[RagDependencies, str]):
     def get_system_prompt(self) -> str:
         """Get the base system prompt for this agent."""
         try:
-            from ..services.prompt_service import prompt_service
+            from ..server.services.prompt_service import prompt_service
 
             return prompt_service.get_prompt(
                 "rag_assistant",
                 default="RAG Assistant for intelligent document search and retrieval.",
             )
+        except ImportError:
+            # Server services not available in agents-only container - use fallback
+            return "RAG Assistant for intelligent document search and retrieval."
         except Exception as e:
             logger.warning(f"Could not load prompt from service: {e}")
             return "RAG Assistant for intelligent document search and retrieval."

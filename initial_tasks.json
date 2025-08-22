@@ -1,0 +1,40 @@
+[
+  {
+    "id": "c4b3a1d3-0ae6-4fba-8bf7-172cbbb5069d",
+    "title": "Architecture review for Archon",
+    "description": "Review project architecture and identify improvement opportunities",
+    "status": "todo",
+    "priority": "medium",
+    "project_id": "archon",
+    "created_at": "2025-08-21T19:01:45.646347",
+    "tags": [
+      "architecture",
+      "review"
+    ]
+  },
+  {
+    "id": "61e37bdc-3ea8-4c61-ba7d-11f23c611a57",
+    "title": "Test coverage analysis",
+    "description": "Analyze current test coverage and identify gaps",
+    "status": "todo",
+    "priority": "medium",
+    "project_id": "archon",
+    "created_at": "2025-08-21T19:01:45.646347",
+    "tags": [
+      "testing",
+      "coverage"
+    ]
+  },
+  {
+    "id": "80401c0f-0d02-410e-b75d-5b4325fb557d",
+    "title": "Documentation needs assessment",
+    "description": "Review existing documentation and identify areas for improvement",
+    "status": "todo",
+    "priority": "low",
+    "project_id": "archon",
+    "created_at": "2025-08-21T19:01:45.646347",
+    "tags": [
+      "documentation"
+    ]
+  }
+]

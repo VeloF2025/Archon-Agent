@@ -482,6 +482,29 @@ def register_modules():
         logger.error(f"✗ Failed to register feature tools: {e}")
         logger.error(traceback.format_exc())
 
+    # Import and register Enhanced Agent Tools module
+    try:
+        from src.mcp.modules.enhanced_agent_tools import EnhancedAgentToolsModule
+        
+        # Initialize the enhanced tools module
+        enhanced_tools = EnhancedAgentToolsModule()
+        
+        # Register all enhanced agent tools
+        for tool in enhanced_tools.get_tools():
+            mcp.tool(
+                name=tool.name,
+                description=tool.description,
+                params=tool.parameters
+            )(lambda *args, tool_name=tool.name, **kwargs: enhanced_tools.execute_tool(tool_name, kwargs))
+        
+        modules_registered += 1
+        logger.info("✓ Enhanced Agent Tools module registered (includes context management, automation, workflows)")
+    except ImportError as e:
+        logger.warning(f"⚠ Enhanced Agent Tools module not available: {e}")
+    except Exception as e:
+        logger.error(f"✗ Error registering Enhanced Agent Tools module: {e}")
+        logger.error(traceback.format_exc())
+
     logger.info(f"📦 Total modules registered: {modules_registered}")
 
     if modules_registered == 0:

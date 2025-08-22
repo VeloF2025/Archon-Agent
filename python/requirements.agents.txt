@@ -18,9 +18,20 @@ python-dotenv>=1.0.0
 # Logging (lightweight)
 structlog>=23.1.0
 
+# Database client (needed by enhanced_base.py)
+supabase>=2.0.0
+
+# Neo4j client (needed by knowledge_graph)
+neo4j>=5.0.0
+
+# LangGraph (needed by orchestrator)
+langgraph>=0.0.1
+
+# Numpy (needed by auto_accept_learning_agent)
+numpy>=1.24.0
+
 # NOTE: NO ML libraries here!
 # - NO sentence-transformers
 # - NO OpenAI SDK (agents use MCP tools)
-# - NO database clients (agents use MCP tools)
 # - NO embeddings libraries
 # All ML and data operations happen in the Server service

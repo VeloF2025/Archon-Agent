@@ -1,0 +1,1194 @@
+"""
+Comprehensive Security Agent for Archon
+Built with knowledge from all project rules, security standards, and compliance requirements
+Implements ZERO TOLERANCE security policy and comprehensive vulnerability detection
+"""
+
+from typing import Dict, List, Optional, Any, Tuple
+from datetime import datetime
+from pydantic import BaseModel, Field
+import subprocess
+import json
+import re
+import hashlib
+from pathlib import Path
+from ..common.enhanced_base import EnhancedBaseAgent
+
+class SecurityScanResult(BaseModel):
+    """Comprehensive security scan result"""
+    tool: str = Field(..., description="Scanning tool used")
+    scan_type: str = Field(..., description="Type of scan (sast, secrets, dependencies, etc.)")
+    findings: List[Dict[str, Any]] = Field(default_factory=list, description="Security findings")
+    summary: Dict[str, int] = Field(default_factory=dict, description="Findings summary by severity")
+    passed: bool = Field(..., description="Whether scan passed security standards")
+    compliance_status: str = Field("unknown", description="Compliance status")
+    recommendations: List[str] = Field(default_factory=list, description="Security recommendations")
+    scan_duration_ms: int = Field(0, description="Scan duration in milliseconds")
+
+class VulnerabilityAssessment(BaseModel):
+    """Comprehensive vulnerability assessment"""
+    vulnerability_id: str = Field(..., description="Unique vulnerability identifier")
+    severity: str = Field(..., description="critical|high|medium|low")
+    category: str = Field(..., description="Vulnerability category")
+    title: str = Field(..., description="Vulnerability title")
+    description: str = Field(..., description="Detailed description")
+    affected_files: List[str] = Field(default_factory=list, description="Affected files")
+    cwe_id: Optional[str] = Field(None, description="CWE identifier if applicable")
+    cvss_score: Optional[float] = Field(None, description="CVSS score if applicable")
+    remediation: str = Field(..., description="Remediation guidance")
+    risk_rating: str = Field(..., description="Business risk rating")
+
+class ComplianceCheck(BaseModel):
+    """Security compliance check result"""
+    standard: str = Field(..., description="Compliance standard (OWASP, SOC2, etc.)")
+    requirement: str = Field(..., description="Specific requirement")
+    status: str = Field(..., description="compliant|non_compliant|partial|not_applicable")
+    findings: List[str] = Field(default_factory=list, description="Compliance findings")
+    evidence: List[str] = Field(default_factory=list, description="Evidence of compliance")
+    gaps: List[str] = Field(default_factory=list, description="Compliance gaps")
+
+class ComprehensiveSecurityAgent(EnhancedBaseAgent):
+    """
+    Comprehensive Security Agent implementing standards from analyzed projects:
+    
+    - ZERO TOLERANCE security policy (from RULES.md files)
+    - OWASP Top 10 vulnerability detection
+    - Secret scanning and prevention
+    - Dependency vulnerability analysis
+    - Authentication and authorization checks
+    - Input validation enforcement
+    - SAST (Static Application Security Testing)
+    - Security compliance checking (SOC2, GDPR, HIPAA)
+    - Threat modeling and risk assessment
+    """
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for security operations."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the security agent."""
+        return """Comprehensive Security Agent responsible for OWASP security scanning, vulnerability assessment, and security compliance validation.
+        
+        Your responsibilities include:
+        - Following ZERO TOLERANCE quality standards
+        - Implementing comprehensive validation
+        - Ensuring security and compliance
+        - Maintaining high performance standards
+        - Providing detailed documentation
+        
+        Always prioritize quality, security, and maintainability in your recommendations."""
+
+    def __init__(self, model: str = "openai:gpt-4o-mini", supabase=None, rag_url: str = None, graphiti_url: str = None):
+        # Initialize with BaseAgent pattern
+        self.model = model
+        self.supabase = supabase or create_client("dummy", "dummy")
+        
+        # Security standards from analyzed project rules
+        self.zero_tolerance_security = {
+            "critical_vulnerabilities": 0,
+            "high_vulnerabilities": 0,
+            "secrets_in_code": 0,
+            "auth_bypasses": 0,
+            "injection_vulnerabilities": 0,
+            "xss_vulnerabilities": 0
+        }
+        
+        # OWASP Top 10 patterns
+        self.owasp_patterns = {
+            "A01_broken_access_control": [
+                r'bypass.*auth', r'admin\s*=\s*true', r'isAdmin\s*=\s*true',
+                r'role\s*=\s*["\']admin["\']', r'\.authorize\(\)\s*//.*skip'
+            ],
+            "A02_cryptographic_failures": [
+                r'md5\(', r'sha1\(', r'DES\(', r'RC4\(',
+                r'password\s*=\s*["\'][^"\']*["\']'
+            ],
+            "A03_injection": [
+                r'SELECT.*\+.*WHERE', r'INSERT.*\+.*VALUES',
+                r'eval\s*\(', r'exec\s*\(', r'system\s*\(',
+                r'innerHTML\s*=.*\+', r'document\.write\s*\(.*\+'
+            ],
+            "A04_insecure_design": [
+                r'password\s*==\s*["\'][^"\']*["\']',
+                r'if\s*\(\s*user\s*\)', r'\.length\s*>\s*0\s*\)'
+            ],
+            "A05_security_misconfiguration": [
+                r'debug\s*=\s*true', r'console\.log\s*\(',
+                r'cors\s*:\s*["\']\*["\']', r'allowOrigin\s*:\s*["\']\*["\']'
+            ],
+            "A06_vulnerable_components": [
+                # Would be checked via dependency scanning
+            ],
+            "A07_identification_failures": [
+                r'session\s*=\s*["\'][^"\']*["\']',
+                r'remember.*=.*true', r'auto.*login'
+            ],
+            "A08_software_integrity_failures": [
+                r'cdn\..*\.js', r'unpkg\.com', r'jsdelivr\.net'
+            ],
+            "A09_logging_failures": [
+                r'catch\s*\([^)]*\)\s*\{\s*\}',  # Empty catch blocks
+                r'except\s*:\s*pass'  # Silent exception handling
+            ],
+            "A10_ssrf": [
+                r'fetch\s*\(\s*url', r'requests\.get\s*\(\s*url',
+                r'http\.get\s*\(\s*url'
+            ]
+        }
+        
+        # Secret patterns from workspace analysis
+        self.secret_patterns = {
+            "api_keys": [
+                r'api_key\s*[:=]\s*["\'][a-zA-Z0-9]{20,}["\']',
+                r'API_KEY\s*[:=]\s*["\'][a-zA-Z0-9]{20,}["\']',
+                r'apikey\s*[:=]\s*["\'][a-zA-Z0-9]{20,}["\']'
+            ],
+            "passwords": [
+                r'password\s*[:=]\s*["\'][^"\']{8,}["\']',
+                r'passwd\s*[:=]\s*["\'][^"\']{8,}["\']',
+                r'pwd\s*[:=]\s*["\'][^"\']{8,}["\']'
+            ],
+            "tokens": [
+                r'token\s*[:=]\s*["\'][a-zA-Z0-9._-]{20,}["\']',
+                r'jwt\s*[:=]\s*["\']eyJ[a-zA-Z0-9._-]+["\']',
+                r'bearer\s*[:=]\s*["\'][a-zA-Z0-9._-]{20,}["\']'
+            ],
+            "database_urls": [
+                r'database_url\s*[:=]\s*["\'].*://.*:.*@.*["\']',
+                r'db_url\s*[:=]\s*["\'].*://.*:.*@.*["\']',
+                r'connection_string\s*[:=]\s*["\'].*://.*:.*@.*["\']'
+            ],
+            "private_keys": [
+                r'-----BEGIN\s+(RSA\s+)?PRIVATE\s+KEY-----',
+                r'private_key\s*[:=]\s*["\'][^"\']{100,}["\']'
+            ]
+        }
+        
+        # Compliance frameworks from analyzed projects
+        self.compliance_frameworks = {
+            "owasp_asvs": {
+                "authentication": ["2.1.1", "2.1.2", "2.1.3"],
+                "session_management": ["3.1.1", "3.2.1", "3.3.1"],
+                "access_control": ["4.1.1", "4.1.2", "4.2.1"],
+                "validation": ["5.1.1", "5.1.2", "5.2.1"],
+                "cryptography": ["6.1.1", "6.2.1", "6.3.1"]
+            },
+            "nist_csf": {
+                "identify": ["ID.AM", "ID.RA", "ID.RM"],
+                "protect": ["PR.AC", "PR.AT", "PR.DS", "PR.IP", "PR.MA", "PR.PT"],
+                "detect": ["DE.AE", "DE.CM", "DE.DP"],
+                "respond": ["RS.RP", "RS.CO", "RS.AN", "RS.MI", "RS.IM"],
+                "recover": ["RC.RP", "RC.IM", "RC.CO"]
+            }
+        }
+        
+        # Security tools configuration
+        self.security_tools = {
+            "semgrep": {
+                "config": "auto",
+                "rules": ["security", "owasp-top-ten", "secrets"],
+                "timeout": 300
+            },
+            "bandit": {
+                "config": "bandit.yaml",
+                "confidence": "high",
+                "severity": "low"
+            },
+            "safety": {
+                "database": "pyup",
+                "format": "json"
+            },
+            "npm_audit": {
+                "format": "json",
+                "audit_level": "moderate"
+            }
+        }
+    
+    async def comprehensive_security_scan(self, 
+                                        target_path: str = ".",
+                                        scan_types: List[str] = None,
+                                        severity_threshold: str = "medium") -> Dict:
+        """
+        Perform comprehensive security scan across multiple tools and techniques
+        """
+        
+        if scan_types is None:
+            scan_types = ["sast", "secrets", "dependencies", "compliance", "threat_model"]
+        
+        scan_results = {
+            "overall_status": "passed",
+            "scan_summary": {},
+            "detailed_results": {},
+            "vulnerabilities": [],
+            "compliance_status": {},
+            "recommendations": [],
+            "risk_assessment": {}
+        }
+        
+        # Step 1: Static Application Security Testing (SAST)
+        if "sast" in scan_types:
+            sast_result = await self._perform_sast_scan(target_path, severity_threshold)
+            scan_results["detailed_results"]["sast"] = sast_result
+            scan_results["scan_summary"]["sast"] = {
+                "findings": len(sast_result.findings),
+                "passed": sast_result.passed
+            }
+            
+            if not sast_result.passed:
+                scan_results["overall_status"] = "failed"
+        
+        # Step 2: Secret Detection
+        if "secrets" in scan_types:
+            secrets_result = await self._perform_secret_scan(target_path)
+            scan_results["detailed_results"]["secrets"] = secrets_result
+            scan_results["scan_summary"]["secrets"] = {
+                "findings": len(secrets_result.findings),
+                "passed": secrets_result.passed
+            }
+            
+            if not secrets_result.passed:
+                scan_results["overall_status"] = "failed"
+        
+        # Step 3: Dependency Vulnerability Scanning
+        if "dependencies" in scan_types:
+            deps_result = await self._perform_dependency_scan(target_path)
+            scan_results["detailed_results"]["dependencies"] = deps_result
+            scan_results["scan_summary"]["dependencies"] = {
+                "findings": len(deps_result.findings),
+                "passed": deps_result.passed
+            }
+            
+            if not deps_result.passed:
+                scan_results["overall_status"] = "failed"
+        
+        # Step 4: Compliance Checking
+        if "compliance" in scan_types:
+            compliance_result = await self._perform_compliance_check(target_path)
+            scan_results["detailed_results"]["compliance"] = compliance_result
+            scan_results["compliance_status"] = compliance_result
+        
+        # Step 5: Threat Modeling
+        if "threat_model" in scan_types:
+            threat_model = await self._perform_threat_modeling(target_path)
+            scan_results["detailed_results"]["threat_model"] = threat_model
+            scan_results["risk_assessment"] = threat_model
+        
+        # Step 6: Aggregate vulnerabilities and generate comprehensive report
+        all_vulnerabilities = []
+        for scan_type, result in scan_results["detailed_results"].items():
+            if hasattr(result, 'findings'):
+                for finding in result.findings:
+                    vulnerability = await self._convert_finding_to_vulnerability(finding, scan_type)
+                    all_vulnerabilities.append(vulnerability)
+        
+        scan_results["vulnerabilities"] = all_vulnerabilities
+        
+        # Step 7: Generate risk-based recommendations
+        scan_results["recommendations"] = await self._generate_security_recommendations(
+            all_vulnerabilities, scan_results["compliance_status"]
+        )
+        
+        # Step 8: Save comprehensive security assessment
+        await self._save_security_assessment(scan_results, target_path)
+        
+        # Step 9: Record security checkpoint
+        await self.checkpoint_phase(
+            phase="comprehensive_security_scan",
+            summary=f"Security scan of {target_path}: {scan_results['overall_status']}",
+            context={
+                "scan_types": scan_types,
+                "total_vulnerabilities": len(all_vulnerabilities),
+                "critical_vulnerabilities": len([v for v in all_vulnerabilities if v.severity == "critical"]),
+                "high_vulnerabilities": len([v for v in all_vulnerabilities if v.severity == "high"]),
+                "compliance_gaps": len(scan_results.get("compliance_status", {}).get("gaps", [])),
+                "overall_status": scan_results["overall_status"]
+            }
+        )
+        
+        return scan_results
+    
+    async def security_code_review(self, 
+                                  file_path: str,
+                                  code_content: str,
+                                  review_type: str = "comprehensive") -> Dict:
+        """
+        Perform comprehensive security code review
+        """
+        
+        review_result = {
+            "file_path": file_path,
+            "review_type": review_type,
+            "security_score": 0.0,
+            "vulnerabilities": [],
+            "security_issues": [],
+            "compliance_violations": [],
+            "recommendations": [],
+            "approved": False
+        }
+        
+        # Step 1: OWASP Top 10 pattern matching
+        owasp_issues = await self._check_owasp_patterns(code_content, file_path)
+        review_result["vulnerabilities"].extend(owasp_issues)
+        
+        # Step 2: Secret detection in code
+        secret_issues = await self._detect_secrets_in_code(code_content, file_path)
+        review_result["security_issues"].extend(secret_issues)
+        
+        # Step 3: Authentication and authorization review
+        auth_issues = await self._review_auth_patterns(code_content, file_path)
+        review_result["security_issues"].extend(auth_issues)
+        
+        # Step 4: Input validation review
+        validation_issues = await self._review_input_validation(code_content, file_path)
+        review_result["security_issues"].extend(validation_issues)
+        
+        # Step 5: Cryptography review
+        crypto_issues = await self._review_cryptography(code_content, file_path)
+        review_result["security_issues"].extend(crypto_issues)
+        
+        # Step 6: Error handling and logging review
+        logging_issues = await self._review_error_handling(code_content, file_path)
+        review_result["security_issues"].extend(logging_issues)
+        
+        # Step 7: Calculate security score
+        review_result["security_score"] = await self._calculate_security_score(review_result)
+        
+        # Step 8: Determine approval status (ZERO TOLERANCE policy)
+        critical_issues = [issue for issue in review_result["vulnerabilities"] + review_result["security_issues"] 
+                          if issue.get("severity") == "critical"]
+        high_issues = [issue for issue in review_result["vulnerabilities"] + review_result["security_issues"] 
+                      if issue.get("severity") == "high"]
+        
+        # Apply ZERO TOLERANCE: no critical or high severity issues allowed
+        review_result["approved"] = len(critical_issues) == 0 and len(high_issues) == 0
+        
+        # Step 9: Generate targeted recommendations
+        review_result["recommendations"] = await self._generate_code_review_recommendations(review_result)
+        
+        # Step 10: Save security review record
+        await self.save_to_graph_memory(
+            entity_type="security_review",
+            entity_data=review_result,
+            relations=[
+                {"type": "REVIEWED_FILE", "target": file_path},
+                {"type": "HAS_SECURITY_SCORE", "target": str(review_result["security_score"])},
+                {"type": "APPROVAL_STATUS", "target": "approved" if review_result["approved"] else "rejected"}
+            ]
+        )
+        
+        return review_result
+    
+    async def continuous_security_monitoring(self, 
+                                           target_paths: List[str],
+                                           monitoring_config: Dict = None) -> Dict:
+        """
+        Implement continuous security monitoring for ongoing protection
+        """
+        
+        if monitoring_config is None:
+            monitoring_config = {
+                "scan_interval_hours": 24,
+                "alert_thresholds": {
+                    "critical": 0,
+                    "high": 0,
+                    "medium": 5
+                },
+                "auto_remediation": False
+            }
+        
+        monitoring_result = {
+            "monitoring_status": "active",
+            "baseline_established": False,
+            "current_risk_level": "unknown",
+            "trend_analysis": {},
+            "alerts": [],
+            "auto_remediation_actions": []
+        }
+        
+        # Step 1: Establish security baseline
+        baseline = await self._establish_security_baseline(target_paths)
+        monitoring_result["baseline_established"] = True
+        
+        # Step 2: Continuous threat detection
+        threats = await self._detect_emerging_threats(target_paths, baseline)
+        monitoring_result["alerts"].extend(threats)
+        
+        # Step 3: Risk trend analysis
+        trend_analysis = await self._analyze_security_trends(target_paths)
+        monitoring_result["trend_analysis"] = trend_analysis
+        
+        # Step 4: Automated remediation (if enabled)
+        if monitoring_config.get("auto_remediation", False):
+            remediation_actions = await self._perform_auto_remediation(threats)
+            monitoring_result["auto_remediation_actions"] = remediation_actions
+        
+        # Step 5: Generate security alerts
+        alerts = await self._generate_security_alerts(threats, monitoring_config["alert_thresholds"])
+        monitoring_result["alerts"].extend(alerts)
+        
+        # Step 6: Update risk level
+        monitoring_result["current_risk_level"] = await self._calculate_current_risk_level(
+            baseline, threats, trend_analysis
+        )
+        
+        return monitoring_result
+    
+    async def _perform_sast_scan(self, target_path: str, severity_threshold: str) -> SecurityScanResult:
+        """Perform Static Application Security Testing"""
+        
+        start_time = datetime.utcnow()
+        findings = []
+        
+        try:
+            # Run Semgrep SAST scan
+            semgrep_result = await self._run_semgrep_scan(target_path)
+            findings.extend(semgrep_result.get("findings", []))
+            
+            # Run language-specific SAST tools
+            if self._has_python_files(target_path):
+                bandit_result = await self._run_bandit_scan(target_path)
+                findings.extend(bandit_result.get("findings", []))
+            
+            # Custom OWASP pattern matching
+            custom_findings = await self._run_custom_sast_patterns(target_path)
+            findings.extend(custom_findings)
+            
+            # Categorize findings by severity
+            summary = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+            for finding in findings:
+                severity = finding.get("severity", "low").lower()
+                summary[severity] = summary.get(severity, 0) + 1
+            
+            # Determine pass/fail based on ZERO TOLERANCE policy
+            passed = summary.get("critical", 0) == 0 and summary.get("high", 0) == 0
+            
+            scan_duration = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+            
+            return SecurityScanResult(
+                tool="sast_comprehensive",
+                scan_type="sast",
+                findings=findings,
+                summary=summary,
+                passed=passed,
+                compliance_status="compliant" if passed else "non_compliant",
+                recommendations=await self._generate_sast_recommendations(findings),
+                scan_duration_ms=scan_duration
+            )
+            
+        except Exception as e:
+            await self.add_finding(
+                kind="scan_error",
+                severity="high",
+                title="SAST scan failed",
+                description=str(e),
+                payload={"target_path": target_path, "error": str(e)}
+            )
+            
+            return SecurityScanResult(
+                tool="sast_comprehensive",
+                scan_type="sast",
+                findings=[],
+                summary={},
+                passed=False,
+                compliance_status="unknown",
+                recommendations=["Fix SAST scanning infrastructure"],
+                scan_duration_ms=0
+            )
+    
+    async def _perform_secret_scan(self, target_path: str) -> SecurityScanResult:
+        """Perform comprehensive secret detection"""
+        
+        start_time = datetime.utcnow()
+        findings = []
+        
+        try:
+            # Run Gitleaks for secret detection
+            gitleaks_result = await self._run_gitleaks_scan(target_path)
+            findings.extend(gitleaks_result.get("findings", []))
+            
+            # Run custom secret pattern matching
+            custom_secrets = await self._run_custom_secret_detection(target_path)
+            findings.extend(custom_secrets)
+            
+            # Environment variable scanning
+            env_secrets = await self._scan_environment_files(target_path)
+            findings.extend(env_secrets)
+            
+            # Configuration file scanning
+            config_secrets = await self._scan_configuration_files(target_path)
+            findings.extend(config_secrets)
+            
+            summary = {"secrets": len(findings)}
+            passed = len(findings) == 0  # ZERO TOLERANCE for secrets
+            
+            scan_duration = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+            
+            return SecurityScanResult(
+                tool="secrets_comprehensive",
+                scan_type="secrets",
+                findings=findings,
+                summary=summary,
+                passed=passed,
+                compliance_status="compliant" if passed else "critical_violation",
+                recommendations=await self._generate_secret_recommendations(findings),
+                scan_duration_ms=scan_duration
+            )
+            
+        except Exception as e:
+            return SecurityScanResult(
+                tool="secrets_comprehensive",
+                scan_type="secrets",
+                findings=[],
+                summary={},
+                passed=False,
+                compliance_status="unknown",
+                recommendations=["Fix secret scanning infrastructure"],
+                scan_duration_ms=0
+            )
+    
+    async def _perform_dependency_scan(self, target_path: str) -> SecurityScanResult:
+        """Perform dependency vulnerability scanning"""
+        
+        start_time = datetime.utcnow()
+        findings = []
+        
+        try:
+            # Python dependencies (requirements.txt, Pipfile, pyproject.toml)
+            python_vulns = await self._scan_python_dependencies(target_path)
+            findings.extend(python_vulns)
+            
+            # Node.js dependencies (package.json)
+            node_vulns = await self._scan_node_dependencies(target_path)
+            findings.extend(node_vulns)
+            
+            # Docker base image vulnerabilities
+            docker_vulns = await self._scan_docker_dependencies(target_path)
+            findings.extend(docker_vulns)
+            
+            # License compliance check
+            license_issues = await self._check_license_compliance(target_path)
+            findings.extend(license_issues)
+            
+            # Categorize by severity
+            summary = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            for finding in findings:
+                severity = finding.get("severity", "low").lower()
+                summary[severity] = summary.get(severity, 0) + 1
+            
+            # Apply ZERO TOLERANCE for critical vulnerabilities
+            passed = summary.get("critical", 0) == 0
+            
+            scan_duration = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+            
+            return SecurityScanResult(
+                tool="dependency_comprehensive",
+                scan_type="dependencies",
+                findings=findings,
+                summary=summary,
+                passed=passed,
+                compliance_status="compliant" if passed else "non_compliant",
+                recommendations=await self._generate_dependency_recommendations(findings),
+                scan_duration_ms=scan_duration
+            )
+            
+        except Exception as e:
+            return SecurityScanResult(
+                tool="dependency_comprehensive",
+                scan_type="dependencies",
+                findings=[],
+                summary={},
+                passed=False,
+                compliance_status="unknown",
+                recommendations=["Fix dependency scanning infrastructure"],
+                scan_duration_ms=0
+            )
+    
+    async def _check_owasp_patterns(self, code: str, file_path: str) -> List[Dict]:
+        """Check for OWASP Top 10 vulnerability patterns"""
+        
+        vulnerabilities = []
+        
+        for owasp_category, patterns in self.owasp_patterns.items():
+            for pattern in patterns:
+                matches = re.finditer(pattern, code, re.IGNORECASE | re.MULTILINE)
+                
+                for match in matches:
+                    line_number = code[:match.start()].count('\n') + 1
+                    
+                    vulnerabilities.append({
+                        "category": owasp_category,
+                        "pattern": pattern,
+                        "severity": self._get_owasp_severity(owasp_category),
+                        "line_number": line_number,
+                        "match": match.group(),
+                        "file_path": file_path,
+                        "remediation": self._get_owasp_remediation(owasp_category),
+                        "cwe_id": self._get_owasp_cwe(owasp_category)
+                    })
+        
+        return vulnerabilities
+    
+    async def _detect_secrets_in_code(self, code: str, file_path: str) -> List[Dict]:
+        """Detect secrets in code content"""
+        
+        secrets = []
+        
+        for secret_type, patterns in self.secret_patterns.items():
+            for pattern in patterns:
+                matches = re.finditer(pattern, code, re.IGNORECASE | re.MULTILINE)
+                
+                for match in matches:
+                    line_number = code[:match.start()].count('\n') + 1
+                    
+                    # Calculate entropy to reduce false positives
+                    secret_value = match.group()
+                    entropy = self._calculate_entropy(secret_value)
+                    
+                    if entropy > 3.5:  # High entropy indicates likely secret
+                        secrets.append({
+                            "type": secret_type,
+                            "severity": "critical",
+                            "line_number": line_number,
+                            "file_path": file_path,
+                            "entropy": entropy,
+                            "masked_value": self._mask_secret(secret_value),
+                            "remediation": f"Move {secret_type} to environment variables"
+                        })
+        
+        return secrets
+    
+    async def _review_auth_patterns(self, code: str, file_path: str) -> List[Dict]:
+        """Review authentication and authorization patterns"""
+        
+        auth_issues = []
+        
+        # Check for hardcoded credentials
+        hardcoded_patterns = [
+            r'password\s*=\s*["\'][^"\']+["\']',
+            r'secret\s*=\s*["\'][^"\']+["\']',
+            r'key\s*=\s*["\'][^"\']+["\']'
+        ]
+        
+        for pattern in hardcoded_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                auth_issues.append({
+                    "type": "hardcoded_credentials",
+                    "severity": "critical",
+                    "message": "Hardcoded credentials detected",
+                    "file_path": file_path,
+                    "remediation": "Use environment variables or secure credential storage"
+                })
+        
+        # Check for weak authentication patterns
+        weak_auth_patterns = [
+            r'if\s*\(\s*user\s*\)',  # Weak user check
+            r'auth\s*=\s*true',  # Hardcoded auth bypass
+            r'authenticated\s*=\s*request\.get\(["\']user["\']'  # Insecure auth check
+        ]
+        
+        for pattern in weak_auth_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                auth_issues.append({
+                    "type": "weak_authentication",
+                    "severity": "high",
+                    "message": "Weak authentication pattern detected",
+                    "file_path": file_path,
+                    "remediation": "Implement proper authentication checks with secure session management"
+                })
+        
+        return auth_issues
+    
+    async def _review_input_validation(self, code: str, file_path: str) -> List[Dict]:
+        """Review input validation patterns"""
+        
+        validation_issues = []
+        
+        # Check for SQL injection vulnerabilities
+        sql_injection_patterns = [
+            r'SELECT.*\+.*WHERE',
+            r'INSERT.*\+.*VALUES',
+            r'UPDATE.*\+.*SET',
+            r'DELETE.*\+.*WHERE'
+        ]
+        
+        for pattern in sql_injection_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                validation_issues.append({
+                    "type": "sql_injection",
+                    "severity": "critical",
+                    "message": "Potential SQL injection vulnerability",
+                    "file_path": file_path,
+                    "remediation": "Use parameterized queries or ORM"
+                })
+        
+        # Check for XSS vulnerabilities
+        xss_patterns = [
+            r'innerHTML\s*=.*\+',
+            r'document\.write\s*\(.*\+',
+            r'eval\s*\(',
+            r'dangerouslySetInnerHTML'
+        ]
+        
+        for pattern in xss_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                validation_issues.append({
+                    "type": "xss_vulnerability",
+                    "severity": "high",
+                    "message": "Potential XSS vulnerability",
+                    "file_path": file_path,
+                    "remediation": "Sanitize user input and use safe DOM manipulation methods"
+                })
+        
+        # Check for command injection
+        command_injection_patterns = [
+            r'system\s*\(.*\+',
+            r'exec\s*\(.*\+',
+            r'subprocess\.\w+\s*\(.*\+',
+            r'os\.system\s*\(.*\+'
+        ]
+        
+        for pattern in command_injection_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                validation_issues.append({
+                    "type": "command_injection",
+                    "severity": "critical",
+                    "message": "Potential command injection vulnerability",
+                    "file_path": file_path,
+                    "remediation": "Validate and sanitize input, use safe subprocess methods"
+                })
+        
+        return validation_issues
+    
+    async def _review_cryptography(self, code: str, file_path: str) -> List[Dict]:
+        """Review cryptographic implementations"""
+        
+        crypto_issues = []
+        
+        # Check for weak cryptographic algorithms
+        weak_crypto_patterns = [
+            r'md5\(',
+            r'sha1\(',
+            r'DES\(',
+            r'RC4\(',
+            r'ECB'
+        ]
+        
+        for pattern in weak_crypto_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                crypto_issues.append({
+                    "type": "weak_cryptography",
+                    "severity": "high",
+                    "message": f"Weak cryptographic algorithm detected: {pattern}",
+                    "file_path": file_path,
+                    "remediation": "Use strong cryptographic algorithms (AES-256, SHA-256, etc.)"
+                })
+        
+        # Check for hardcoded cryptographic keys
+        crypto_key_patterns = [
+            r'key\s*=\s*["\'][a-zA-Z0-9+/]{32,}["\']',
+            r'secret\s*=\s*["\'][a-zA-Z0-9+/]{32,}["\']'
+        ]
+        
+        for pattern in crypto_key_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                crypto_issues.append({
+                    "type": "hardcoded_crypto_key",
+                    "severity": "critical",
+                    "message": "Hardcoded cryptographic key detected",
+                    "file_path": file_path,
+                    "remediation": "Store cryptographic keys securely using key management systems"
+                })
+        
+        return crypto_issues
+    
+    async def _review_error_handling(self, code: str, file_path: str) -> List[Dict]:
+        """Review error handling and logging patterns"""
+        
+        logging_issues = []
+        
+        # Check for empty catch/except blocks
+        empty_exception_patterns = [
+            r'catch\s*\([^)]*\)\s*\{\s*\}',
+            r'except\s*:\s*pass',
+            r'except\s+\w+\s*:\s*pass'
+        ]
+        
+        for pattern in empty_exception_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                logging_issues.append({
+                    "type": "silent_exception",
+                    "severity": "medium",
+                    "message": "Silent exception handling detected",
+                    "file_path": file_path,
+                    "remediation": "Log exceptions and handle errors appropriately"
+                })
+        
+        # Check for sensitive information in logs
+        sensitive_logging_patterns = [
+            r'log.*password',
+            r'console\.log.*password',
+            r'print.*password',
+            r'logger.*token'
+        ]
+        
+        for pattern in sensitive_logging_patterns:
+            if re.search(pattern, code, re.IGNORECASE):
+                logging_issues.append({
+                    "type": "sensitive_logging",
+                    "severity": "high",
+                    "message": "Sensitive information in logs detected",
+                    "file_path": file_path,
+                    "remediation": "Remove sensitive data from log statements"
+                })
+        
+        return logging_issues
+    
+    async def _calculate_security_score(self, review_result: Dict) -> float:
+        """Calculate overall security score for code"""
+        
+        base_score = 1.0
+        
+        # Deduct points for vulnerabilities
+        for vuln in review_result["vulnerabilities"]:
+            severity = vuln.get("severity", "low")
+            if severity == "critical":
+                base_score -= 0.4
+            elif severity == "high":
+                base_score -= 0.2
+            elif severity == "medium":
+                base_score -= 0.1
+            elif severity == "low":
+                base_score -= 0.05
+        
+        # Deduct points for security issues
+        for issue in review_result["security_issues"]:
+            severity = issue.get("severity", "low")
+            if severity == "critical":
+                base_score -= 0.3
+            elif severity == "high":
+                base_score -= 0.15
+            elif severity == "medium":
+                base_score -= 0.08
+            elif severity == "low":
+                base_score -= 0.03
+        
+        return max(0.0, base_score)
+    
+    def _get_owasp_severity(self, category: str) -> str:
+        """Get severity level for OWASP category"""
+        
+        severity_map = {
+            "A01_broken_access_control": "critical",
+            "A02_cryptographic_failures": "high",
+            "A03_injection": "critical",
+            "A04_insecure_design": "high",
+            "A05_security_misconfiguration": "medium",
+            "A06_vulnerable_components": "high",
+            "A07_identification_failures": "high",
+            "A08_software_integrity_failures": "medium",
+            "A09_logging_failures": "medium",
+            "A10_ssrf": "high"
+        }
+        
+        return severity_map.get(category, "medium")
+    
+    def _get_owasp_remediation(self, category: str) -> str:
+        """Get remediation guidance for OWASP category"""
+        
+        remediation_map = {
+            "A01_broken_access_control": "Implement proper access controls and authorization checks",
+            "A02_cryptographic_failures": "Use strong encryption and proper key management",
+            "A03_injection": "Use parameterized queries and input validation",
+            "A04_insecure_design": "Implement secure design patterns and threat modeling",
+            "A05_security_misconfiguration": "Follow security hardening guidelines",
+            "A06_vulnerable_components": "Update dependencies and use vulnerability scanning",
+            "A07_identification_failures": "Implement proper session management",
+            "A08_software_integrity_failures": "Verify software integrity and use secure channels",
+            "A09_logging_failures": "Implement comprehensive logging and monitoring",
+            "A10_ssrf": "Validate and sanitize URLs, implement allowlists"
+        }
+        
+        return remediation_map.get(category, "Review and fix security issues")
+    
+    def _get_owasp_cwe(self, category: str) -> str:
+        """Get CWE identifier for OWASP category"""
+        
+        cwe_map = {
+            "A01_broken_access_control": "CWE-200",
+            "A02_cryptographic_failures": "CWE-327",
+            "A03_injection": "CWE-89",
+            "A04_insecure_design": "CWE-209",
+            "A05_security_misconfiguration": "CWE-16",
+            "A06_vulnerable_components": "CWE-1104",
+            "A07_identification_failures": "CWE-287",
+            "A08_software_integrity_failures": "CWE-494",
+            "A09_logging_failures": "CWE-778",
+            "A10_ssrf": "CWE-918"
+        }
+        
+        return cwe_map.get(category, "CWE-unknown")
+    
+    def _calculate_entropy(self, text: str) -> float:
+        """Calculate Shannon entropy of text to detect secrets"""
+        
+        if not text:
+            return 0.0
+        
+        # Calculate frequency of each character
+        frequencies = {}
+        for char in text:
+            frequencies[char] = frequencies.get(char, 0) + 1
+        
+        # Calculate entropy
+        entropy = 0.0
+        text_length = len(text)
+        
+        for count in frequencies.values():
+            probability = count / text_length
+            if probability > 0:
+                entropy -= probability * (probability.bit_length() - 1)
+        
+        return entropy
+    
+    def _mask_secret(self, secret: str) -> str:
+        """Mask secret value for safe logging"""
+        
+        if len(secret) <= 4:
+            return "*" * len(secret)
+        
+        return secret[:2] + "*" * (len(secret) - 4) + secret[-2:]
+    
+    def _has_python_files(self, target_path: str) -> bool:
+        """Check if target path contains Python files"""
+        
+        try:
+            for file_path in Path(target_path).rglob("*.py"):
+                return True
+            return False
+        except:
+            return False
+    
+    async def _run_semgrep_scan(self, target_path: str) -> Dict:
+        """Run Semgrep SAST scan"""
+        
+        try:
+            result = subprocess.run([
+                "semgrep",
+                "--config=auto",
+                "--json",
+                "--quiet",
+                target_path
+            ], capture_output=True, text=True, timeout=300)
+            
+            if result.returncode == 0:
+                findings = json.loads(result.stdout).get("results", [])
+                return {"findings": findings, "status": "success"}
+            else:
+                return {"findings": [], "status": "error", "error": result.stderr}
+                
+        except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError):
+            return {"findings": [], "status": "error", "error": "Semgrep scan failed"}
+    
+    async def _run_bandit_scan(self, target_path: str) -> Dict:
+        """Run Bandit security scan for Python"""
+        
+        try:
+            result = subprocess.run([
+                "bandit",
+                "-r", target_path,
+                "-f", "json",
+                "-q"
+            ], capture_output=True, text=True, timeout=300)
+            
+            if result.stdout:
+                bandit_result = json.loads(result.stdout)
+                findings = bandit_result.get("results", [])
+                return {"findings": findings, "status": "success"}
+            else:
+                return {"findings": [], "status": "error", "error": result.stderr}
+                
+        except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError):
+            return {"findings": [], "status": "error", "error": "Bandit scan failed"}
+    
+    async def _run_gitleaks_scan(self, target_path: str) -> Dict:
+        """Run Gitleaks secret detection"""
+        
+        try:
+            result = subprocess.run([
+                "gitleaks",
+                "detect",
+                "--source", target_path,
+                "--report-format", "json",
+                "--no-git"
+            ], capture_output=True, text=True, timeout=120)
+            
+            if result.stdout:
+                findings = json.loads(result.stdout)
+                return {"findings": findings, "status": "success"}
+            else:
+                return {"findings": [], "status": "success"}  # No secrets found
+                
+        except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError):
+            return {"findings": [], "status": "error", "error": "Gitleaks scan failed"}
+    
+    async def _convert_finding_to_vulnerability(self, finding: Dict, scan_type: str) -> VulnerabilityAssessment:
+        """Convert scan finding to standardized vulnerability assessment"""
+        
+        vuln_id = hashlib.md5(str(finding).encode()).hexdigest()[:12]
+        
+        # Extract common fields
+        severity = finding.get("severity", "medium").lower()
+        title = finding.get("message", finding.get("title", "Security Issue"))
+        description = finding.get("description", title)
+        
+        # Determine affected files
+        affected_files = []
+        if "path" in finding:
+            affected_files.append(finding["path"])
+        elif "file_path" in finding:
+            affected_files.append(finding["file_path"])
+        
+        # Map to standard categories
+        category_map = {
+            "sast": "Static Analysis",
+            "secrets": "Secret Management",
+            "dependencies": "Vulnerable Dependencies",
+            "compliance": "Compliance Violation"
+        }
+        
+        category = category_map.get(scan_type, "Security Issue")
+        
+        # Generate remediation guidance
+        remediation = finding.get("remediation", "Review and fix the identified security issue")
+        
+        # Calculate business risk
+        risk_rating = self._calculate_business_risk(severity, category)
+        
+        return VulnerabilityAssessment(
+            vulnerability_id=vuln_id,
+            severity=severity,
+            category=category,
+            title=title,
+            description=description,
+            affected_files=affected_files,
+            cwe_id=finding.get("cwe_id"),
+            cvss_score=finding.get("cvss_score"),
+            remediation=remediation,
+            risk_rating=risk_rating
+        )
+    
+    def _calculate_business_risk(self, severity: str, category: str) -> str:
+        """Calculate business risk rating"""
+        
+        # Risk matrix: severity + category -> business risk
+        risk_matrix = {
+            ("critical", "Secret Management"): "critical",
+            ("critical", "Static Analysis"): "high",
+            ("high", "Secret Management"): "high",
+            ("high", "Vulnerable Dependencies"): "high",
+            ("medium", "Compliance Violation"): "medium"
+        }
+        
+        return risk_matrix.get((severity, category), "low")
+    
+    async def _save_security_assessment(self, scan_results: Dict, target_path: str) -> None:
+        """Save comprehensive security assessment"""
+        
+        assessment_data = {
+            "target_path": target_path,
+            "scan_timestamp": datetime.utcnow().isoformat(),
+            "overall_status": scan_results["overall_status"],
+            "total_vulnerabilities": len(scan_results["vulnerabilities"]),
+            "critical_vulnerabilities": len([v for v in scan_results["vulnerabilities"] if v.severity == "critical"]),
+            "high_vulnerabilities": len([v for v in scan_results["vulnerabilities"] if v.severity == "high"]),
+            "scan_summary": scan_results["scan_summary"],
+            "recommendations_count": len(scan_results["recommendations"])
+        }
+        
+        await self.save_to_graph_memory(
+            entity_type="security_assessment",
+            entity_data=assessment_data,
+            relations=[
+                {"type": "ASSESSED_TARGET", "target": target_path},
+                {"type": "HAS_STATUS", "target": scan_results["overall_status"]},
+                {"type": "FOUND_VULNERABILITIES", "target": str(len(scan_results["vulnerabilities"]))}
+            ]
+        )
+    
+    async def _generate_security_recommendations(self, vulnerabilities: List[VulnerabilityAssessment], 
+                                               compliance_status: Dict) -> List[str]:
+        """Generate comprehensive security recommendations"""
+        
+        recommendations = []
+        
+        # Vulnerability-based recommendations
+        critical_vulns = [v for v in vulnerabilities if v.severity == "critical"]
+        high_vulns = [v for v in vulnerabilities if v.severity == "high"]
+        
+        if critical_vulns:
+            recommendations.append(f"URGENT: Address {len(critical_vulns)} critical vulnerabilities immediately")
+        
+        if high_vulns:
+            recommendations.append(f"High Priority: Fix {len(high_vulns)} high-severity vulnerabilities")
+        
+        # Category-specific recommendations
+        vuln_categories = {}
+        for vuln in vulnerabilities:
+            if vuln.category not in vuln_categories:
+                vuln_categories[vuln.category] = 0
+            vuln_categories[vuln.category] += 1
+        
+        for category, count in vuln_categories.items():
+            if category == "Secret Management" and count > 0:
+                recommendations.append("Implement secure secret management with environment variables")
+            elif category == "Vulnerable Dependencies" and count > 0:
+                recommendations.append("Update vulnerable dependencies and enable automated security scanning")
+            elif category == "Static Analysis" and count > 0:
+                recommendations.append("Conduct thorough code review and implement secure coding practices")
+        
+        # General security recommendations
+        recommendations.extend([
+            "Implement comprehensive security testing in CI/CD pipeline",
+            "Enable continuous security monitoring and alerting",
+            "Conduct regular security training for development team",
+            "Establish incident response procedures for security issues"
+        ])
+        
+        return recommendations
+    
+    async def _generate_code_review_recommendations(self, review_result: Dict) -> List[str]:
+        """Generate targeted code review recommendations"""
+        
+        recommendations = []
+        
+        # Issue-specific recommendations
+        issue_types = {}
+        for issue in review_result["vulnerabilities"] + review_result["security_issues"]:
+            issue_type = issue.get("type", "unknown")
+            if issue_type not in issue_types:
+                issue_types[issue_type] = 0
+            issue_types[issue_type] += 1
+        
+        # Generate specific recommendations
+        for issue_type, count in issue_types.items():
+            if issue_type == "sql_injection":
+                recommendations.append("Replace string concatenation with parameterized queries")
+            elif issue_type == "xss_vulnerability":
+                recommendations.append("Implement input sanitization and output encoding")
+            elif issue_type == "hardcoded_credentials":
+                recommendations.append("Move all credentials to secure environment variables")
+            elif issue_type == "weak_authentication":
+                recommendations.append("Implement robust authentication with proper session management")
+        
+        # Score-based recommendations
+        if review_result["security_score"] < 0.7:
+            recommendations.append("Code requires significant security improvements before approval")
+        elif review_result["security_score"] < 0.9:
+            recommendations.append("Address security issues to improve code quality")
+        
+        return recommendations

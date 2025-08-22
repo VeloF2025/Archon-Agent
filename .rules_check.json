@@ -1,0 +1,76 @@
+{
+  "timestamp": "2025-08-21T19:01:39.112996",
+  "project_path": "C:\\Jarvis\\AI Workspace\\Archon",
+  "rules_loaded": {
+    "C:\\Jarvis\\CLAUDE.md": {
+      "type": "GLOBAL",
+      "description": "Global Claude configuration",
+      "size": 15747,
+      "hash": "e3c96659",
+      "loaded": true
+    },
+    "C:\\Jarvis\\RULES.md": {
+      "type": "GLOBAL",
+      "description": "Global rules baseline",
+      "size": 9951,
+      "hash": "554e4961",
+      "loaded": true
+    },
+    "C:\\Jarvis\\PLAYWRIGHT_TESTING_PROTOCOL.md": {
+      "type": "GLOBAL",
+      "description": "Global testing protocol",
+      "size": 12453,
+      "hash": "642c1603",
+      "loaded": true
+    },
+    "C:\\Jarvis\\NLNH_GLOBAL_PROTOCOL.md": {
+      "type": "GLOBAL",
+      "description": "Truth protocol",
+      "size": 4459,
+      "hash": "0ff79716",
+      "loaded": true
+    },
+    "RULES.md": {
+      "type": "PROJECT",
+      "description": "GOLDEN GUARDRAILS - HIGHEST PRIORITY",
+      "size": 9940,
+      "hash": "3b087c97",
+      "loaded": true
+    },
+    "CLAUDE.md": {
+      "type": "PROJECT",
+      "description": "Project-specific overrides",
+      "size": 12781,
+      "hash": "a01dbcce",
+      "loaded": true
+    }
+  },
+  "violations": [],
+  "warnings": [
+    "TypeScript config missing",
+    "Package.json missing",
+    "Playwright config missing",
+    "Test directory missing",
+    "ESLint config not found",
+    "Prettier config not found",
+    "Design principles not documented",
+    "No accessibility tests found"
+  ],
+  "design_issues": [
+    "Design principles defined",
+    "Component library exists",
+    "Responsive breakpoints",
+    "Accessibility standards",
+    "Theme configuration",
+    "Design tokens"
+  ],
+  "status": "PASS",
+  "stats": {
+    "total_rules_loaded": 6,
+    "global_rules": 4,
+    "project_rules": 2,
+    "violations": 0,
+    "warnings": 8,
+    "design_issues": 6
+  }
+}

@@ -1,3 +1,74 @@
+## ARCHON INTEGRATION
+
+**Status**: Active
+**Project ID**: `archon`
+**Activated**: 2025-08-21 19:01
+
+### Project Context
+- **Type**: generic
+- **Languages**: Detected automatically
+- **Path**: C:\Jarvis\AI Workspace\Archon
+
+
+### MANDATORY WORKFLOW RULES
+
+#### Before Starting ANY Task:
+```javascript
+// ALWAYS execute these checks first:
+1. archon:manage_task(action="list", project_id="archon", filter_by="status", filter_value="todo")
+2. archon:perform_rag_query(query="[relevant feature/pattern]", match_count=5)
+3. archon:search_code_examples(query="[implementation pattern]", match_count=3)
+```
+
+#### During Development:
+```javascript
+// Update task status immediately when starting:
+archon:manage_task(action="update", task_id="[current_task_id]", update_fields={"status": "doing"})
+
+// Search before implementing:
+archon:perform_rag_query(query="[specific technical question]")
+
+// Create tasks for discoveries:
+archon:manage_task(action="create", project_id="archon", title="[new requirement]")
+```
+
+#### After Completing Work:
+```javascript
+// Mark task complete:
+archon:manage_task(action="update", task_id="[task_id]", update_fields={"status": "done"})
+
+// Document learnings:
+// Add to knowledge base if new patterns discovered
+```
+
+### Quick Commands
+
+**Get all project tasks:**
+```
+Show me all Archon tasks for project archon
+```
+
+**Search project knowledge:**
+```
+Search Archon for [topic] in project archon
+```
+
+**Create new task:**
+```
+Create Archon task: [description] for project archon
+```
+
+### Integration Rules
+
+1. **NEVER** start coding without checking Archon tasks
+2. **ALWAYS** search Archon before implementing new patterns
+3. **UPDATE** task status in real-time as work progresses
+4. **CREATE** tasks for any new requirements discovered
+5. **SEARCH** knowledge base before asking questions
+
+---
+*Archon Integration configured by @Archon activation protocol*
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
@@ -172,6 +243,16 @@ uv run pytest tests/test_service_integration.py -v
 - `GET /api/projects/{id}/tasks` - Get project tasks
 - `POST /api/projects/{id}/tasks` - Create task
 
+### Agent OS Integration (Spec-Driven Development)
+
+- `POST /agent-os/analyze-product` - Analyze existing project and install Agent OS
+- `POST /agent-os/create-spec` - Create specification from feature description
+- `POST /agent-os/create-tasks` - Generate tasks from specification
+- `POST /agent-os/execute-tasks` - Execute tasks using multi-agent orchestration
+- `POST /agent-os/complete-tasks` - Complete tasks and update project state
+- `POST /agent-os/workflow` - Run full spec-driven development workflow
+- `GET /agent-os/status` - Get Agent OS workflow status
+
 ## Socket.IO Events
 
 Real-time updates via Socket.IO on port 8181:
@@ -220,13 +301,33 @@ LOG_LEVEL=INFO                         # DEBUG, INFO, WARNING, ERROR
 
 Key tables in Supabase:
 
-- `sources` - Crawled websites and uploaded documents
-- `documents` - Processed document chunks with embeddings
-- `projects` - Project management (optional feature)
-- `tasks` - Task tracking linked to projects
-- `code_examples` - Extracted code snippets
+- `archon_sources` - Crawled websites and uploaded documents
+- `archon_documents` - Processed document chunks with embeddings
+- `archon_projects` - Project management (optional feature)
+- `archon_tasks` - Task tracking linked to projects
+- `archon_code_examples` - Extracted code snippets
+
+### Agent Memory System Tables
+
+- `agent_memories` - Long-term memory storage (conversation, learning, context, preference)
+- `agent_findings` - Agent insights and discoveries (insights, patterns, recommendations, warnings)
+- `agent_checkpoints` - Workflow state persistence for complex orchestration
+- `query_routes` - Query routing optimization data
+- `hallucination_checks` - AI output validation and fact-checking
 
 ## Common Development Tasks
+
+### Spec-Driven Development Workflow (Agent OS Integration)
+
+**MANDATORY for ALL new features:**
+
+1. **Analyze Product**: `POST /agent-os/analyze-product` - Understand current codebase state
+2. **Create Spec**: `POST /agent-os/create-spec` - Generate detailed specification from requirements
+3. **Create Tasks**: `POST /agent-os/create-tasks` - Break spec into atomic, prioritized tasks
+4. **Execute Tasks**: `POST /agent-os/execute-tasks` - Multi-agent orchestration with memory persistence
+5. **Complete Tasks**: `POST /agent-os/complete-tasks` - Finalize, test, and document completed work
+
+**Full Workflow**: `POST /agent-os/workflow` - Run complete spec-driven development cycle
 
 ### Add a new API endpoint
 
@@ -277,3 +378,48 @@ When connected to Cursor/Windsurf:
 - Frontend uses Vite proxy for API calls in development
 - Python backend uses `uv` for dependency management
 - Docker Compose handles service orchestration
+
+ADDITIONAL CONTEXT FOR SPECIFICALLY HOW TO USE ARCHON ITSELF:
+@CLAUDE-ARCHON.md
+
+
+## 🎭 PLAYWRIGHT E2E/UI TESTING (MANDATORY)
+
+**CRITICAL**: All UI testing must use Playwright MCP integration
+
+### Automatic Testing Triggers
+Playwright tests are MANDATORY after:
+- UI component changes
+- Feature completion  
+- Module implementation
+- Bug fixes (UI-related)
+- Before ANY deployment
+- Theme/styling updates
+
+### Quick Commands
+```javascript
+// Run all tests
+mcp_playwright:runTests()
+
+// Run smoke tests only
+mcp_playwright:runTests(grep="@smoke")
+
+// Debug with UI
+mcp_playwright:runTests(ui=true)
+
+// Run specific file
+mcp_playwright:runTests(file="tests/e2e/feature.spec.ts")
+```
+
+### Test Coverage Requirements
+- Navigation: All routes accessible
+- Forms: Validation and submission
+- Data: Tables/lists render correctly
+- Auth: Login/logout flows work
+- Responsive: Mobile/tablet/desktop
+- Themes: Light/dark modes apply
+- Errors: 404/500 handled gracefully
+
+**Full Protocol**: See `C:\Jarvis\PLAYWRIGHT_TESTING_PROTOCOL.md`
+
+---

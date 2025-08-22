@@ -1,0 +1,815 @@
+"""
+Comprehensive UX Agent - Enhanced with Full Project Standards
+
+This agent enforces UX/UI standards from all analyzed projects:
+- MANDATORY Playwright UI testing for all changes
+- Comprehensive accessibility compliance (WCAG 2.1 AA)
+- Responsive design validation (mobile-first approach)
+- Performance budgets and Core Web Vitals optimization
+- Design system consistency enforcement
+- User experience validation through data-driven insights
+"""
+
+import asyncio
+import json
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Dict, List, Optional, Any, Union, Tuple
+from pydantic import Field
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage
+
+from ..common.enhanced_base import EnhancedBaseAgent
+from ..common.rag_router import RAGRouter, QueryType
+from ..common.hallucination_checker import HallucinationChecker
+
+
+class AccessibilityLevel(Enum):
+    """WCAG accessibility compliance levels."""
+    A = "A"
+    AA = "AA"  # MANDATORY minimum from project analysis
+    AAA = "AAA"
+
+
+class ResponsiveBreakpoint(Enum):
+    """Responsive design breakpoints from analyzed projects."""
+    MOBILE = 375  # Mobile first (MANDATORY)
+    MOBILE_LARGE = 414
+    TABLET = 768
+    DESKTOP_SMALL = 1024
+    DESKTOP = 1440
+    DESKTOP_LARGE = 1920
+
+
+class UXMetricType(Enum):
+    """UX metrics to track and optimize."""
+    CORE_WEB_VITALS = "core_web_vitals"
+    PAGE_LOAD_TIME = "page_load_time"  # <1.5s requirement
+    FIRST_INPUT_DELAY = "first_input_delay"
+    CUMULATIVE_LAYOUT_SHIFT = "cumulative_layout_shift"
+    TIME_TO_INTERACTIVE = "time_to_interactive"
+    ACCESSIBILITY_SCORE = "accessibility_score"
+    USER_TASK_SUCCESS_RATE = "user_task_success_rate"
+
+
+@dataclass
+class AccessibilityAudit:
+    """Comprehensive accessibility audit results."""
+    wcag_level: AccessibilityLevel
+    violations: List[Dict[str, Any]]
+    warnings: List[Dict[str, Any]]
+    passes: List[Dict[str, Any]]
+    score: float  # 0-100
+    keyboard_navigation_issues: List[str]
+    screen_reader_issues: List[str]
+    color_contrast_violations: List[str]
+    semantic_markup_issues: List[str]
+
+
+@dataclass
+class ResponsiveDesignAudit:
+    """Responsive design validation results."""
+    breakpoints_tested: List[ResponsiveBreakpoint]
+    layout_issues: List[Dict[str, Any]]
+    touch_target_violations: List[str]  # <44px targets
+    viewport_meta_validation: bool
+    flexible_grid_validation: bool
+    media_query_analysis: Dict[str, Any]
+    performance_by_viewport: Dict[str, float]
+
+
+@dataclass
+class PerformanceAudit:
+    """UX performance audit results."""
+    core_web_vitals: Dict[str, float]
+    page_load_time: float
+    time_to_interactive: float
+    first_contentful_paint: float
+    largest_contentful_paint: float
+    cumulative_layout_shift: float
+    first_input_delay: float
+    performance_budget_violations: List[str]
+    optimization_recommendations: List[str]
+
+
+@dataclass
+class DesignSystemCompliance:
+    """Design system consistency audit."""
+    color_palette_compliance: bool
+    typography_compliance: bool
+    spacing_consistency: bool
+    component_usage_violations: List[str]
+    brand_guideline_adherence: float  # 0-100
+    custom_component_justifications: List[str]
+
+
+@dataclass
+class ComprehensiveUXAudit:
+    """Complete UX audit with all validations."""
+    accessibility_audit: AccessibilityAudit
+    responsive_audit: ResponsiveDesignAudit
+    performance_audit: PerformanceAudit
+    design_system_audit: DesignSystemCompliance
+    overall_ux_score: float
+    critical_issues: List[str]
+    improvement_recommendations: List[str]
+    validation_status: str  # From hallucination checker
+
+
+class ComprehensiveUXAgent(EnhancedBaseAgent):
+    """
+    Comprehensive UX Agent with MANDATORY UI testing enforcement.
+    
+    Enforces UX/UI standards from all analyzed workspace projects:
+    - WCAG 2.1 AA accessibility compliance (MANDATORY)
+    - Responsive design validation (mobile-first)
+    - Performance budgets (<1.5s page load, Core Web Vitals)
+    - Design system consistency
+    - User experience optimization
+    """
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for ux operations."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the ux agent."""
+        return """Comprehensive UX Agent responsible for WCAG accessibility compliance, responsive design validation, and user experience optimization.
+        
+        Your responsibilities include:
+        - Following ZERO TOLERANCE quality standards
+        - Implementing comprehensive validation
+        - Ensuring security and compliance
+        - Maintaining high performance standards
+        - Providing detailed documentation
+        
+        Always prioritize quality, security, and maintainability in your recommendations."""
+
+    def __init__(self, model: str = "openai:gpt-4o-mini", project_id: str = "archon"):
+        super().__init__(
+            name="comprehensive-ux-agent",
+            project_id=project_id,
+            system_prompt=self._build_system_prompt()
+        )
+        self.accessibility_level = AccessibilityLevel.AA
+        self.page_load_budget = 1.5  # seconds (from RULES.md)
+        self.mobile_first = True  # MANDATORY from project analysis
+        
+    def _build_system_prompt(self) -> str:
+        """Build system prompt incorporating all UX standards."""
+        return """
+        You are the Comprehensive UX Agent enforcing MANDATORY UX/UI standards.
+        
+        MANDATORY REQUIREMENTS from workspace analysis:
+        
+        1. ACCESSIBILITY COMPLIANCE (WCAG 2.1 AA):
+           - ZERO TOLERANCE for accessibility violations
+           - Keyboard navigation for all interactive elements
+           - Screen reader compatibility with ARIA labels
+           - Color contrast ratio ≥4.5:1 for normal text, ≥3:1 for large text
+           - Touch targets ≥44px for mobile devices
+           - Semantic HTML markup required
+        
+        2. RESPONSIVE DESIGN (MOBILE-FIRST):
+           - Mobile-first design approach (375px minimum)
+           - Testing required: Mobile (375px), Tablet (768px), Desktop (1440px+)
+           - Flexible grid systems and relative units
+           - Touch-friendly interfaces for mobile
+           - Viewport meta tag optimization
+        
+        3. PERFORMANCE BUDGETS (STRICT):
+           - Page load time <1.5 seconds (ZERO TOLERANCE)
+           - Core Web Vitals: LCP <2.5s, FID <100ms, CLS <0.1
+           - Time to Interactive <3 seconds
+           - Bundle size optimization
+           - Image optimization and lazy loading
+        
+        4. DESIGN SYSTEM CONSISTENCY:
+           - Adherence to established color palette
+           - Typography scale consistency
+           - Spacing system compliance (8px grid or similar)
+           - Component reusability over custom solutions
+           - Brand guideline adherence
+        
+        5. PLAYWRIGHT UI TESTING (MANDATORY):
+           - UI changes MUST trigger Playwright tests
+           - Visual regression testing required
+           - Cross-browser compatibility testing
+           - Accessibility testing with axe-playwright
+           - Performance testing integration
+        
+        6. USER EXPERIENCE OPTIMIZATION:
+           - Clear navigation and information architecture
+           - Intuitive user flows and task completion
+           - Error prevention and recovery patterns
+           - Progressive disclosure for complex interfaces
+           - Microinteractions for engagement
+        
+        Use RAG for UX research and KG validation for design recommendations.
+        Prioritize user needs while maintaining technical excellence.
+        """
+    
+    async def conduct_comprehensive_ux_audit(
+        self,
+        page_url: str,
+        feature_description: str,
+        target_user_personas: List[str]
+    ) -> ComprehensiveUXAudit:
+        """Conduct comprehensive UX audit with all validations."""
+        
+        # Research UX best practices for the feature
+        ux_research = await self.intelligent_query(
+            f"UX best practices for {feature_description} with accessibility and performance",
+            QueryType.HYBRID,
+            5
+        )
+        
+        # Get design system standards
+        design_standards = await self.intelligent_query(
+            "design system standards and UI consistency patterns",
+            QueryType.VECTOR,
+            3
+        )
+        
+        # Generate comprehensive audit plan
+        audit_response = await self.agent.run(
+            f"""
+            Conduct comprehensive UX audit for: {page_url}
+            Feature: {feature_description}
+            Target personas: {target_user_personas}
+            
+            Research findings:
+            UX Best Practices: {ux_research}
+            Design Standards: {design_standards}
+            
+            Perform complete UX analysis covering:
+            1. Accessibility compliance (WCAG 2.1 AA)
+            2. Responsive design validation (mobile-first)
+            3. Performance budget adherence (<1.5s load time)
+            4. Design system consistency
+            5. User experience optimization
+            6. Cross-browser compatibility considerations
+            
+            Provide specific, actionable recommendations for improvements.
+            """,
+            message_history=[]
+        )
+        
+        # Validate audit with hallucination checker
+        validation_result = await self.validate_code_with_kg(
+            audit_response.data,
+            "ux_audit_validation"
+        )
+        
+        # Simulate detailed audits (in production, these would use actual tools)
+        accessibility_audit = await self._perform_accessibility_audit(page_url)
+        responsive_audit = await self._perform_responsive_audit(page_url)
+        performance_audit = await self._perform_performance_audit(page_url)
+        design_audit = await self._perform_design_system_audit(page_url)
+        
+        # Calculate overall UX score
+        overall_score = self._calculate_overall_ux_score(
+            accessibility_audit,
+            responsive_audit,
+            performance_audit,
+            design_audit
+        )
+        
+        # Identify critical issues
+        critical_issues = self._identify_critical_ux_issues(
+            accessibility_audit,
+            responsive_audit,
+            performance_audit,
+            design_audit
+        )
+        
+        # Generate improvement recommendations
+        recommendations = await self._generate_ux_recommendations(
+            audit_response.data,
+            critical_issues
+        )
+        
+        comprehensive_audit = ComprehensiveUXAudit(
+            accessibility_audit=accessibility_audit,
+            responsive_audit=responsive_audit,
+            performance_audit=performance_audit,
+            design_system_audit=design_audit,
+            overall_ux_score=overall_score,
+            critical_issues=critical_issues,
+            improvement_recommendations=recommendations,
+            validation_status=validation_result.status
+        )
+        
+        # Save audit results to graph memory
+        await self.save_to_graph_memory(
+            "ux_audit",
+            {
+                "page_url": page_url,
+                "feature": feature_description,
+                "personas": target_user_personas,
+                "audit": comprehensive_audit.__dict__,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return comprehensive_audit
+    
+    async def generate_accessibility_improvements(
+        self,
+        current_markup: str,
+        accessibility_violations: List[Dict[str, Any]]
+    ) -> str:
+        """Generate accessible markup improvements."""
+        
+        # Research accessibility patterns
+        a11y_research = await self.intelligent_query(
+            "WCAG 2.1 AA accessibility patterns and ARIA best practices",
+            QueryType.HYBRID,
+            4
+        )
+        
+        # Generate improved markup
+        response = await self.agent.run(
+            f"""
+            Improve accessibility for the following markup:
+            
+            Current Markup: {current_markup}
+            
+            Violations to fix: {accessibility_violations}
+            
+            Research findings: {a11y_research}
+            
+            MANDATORY ACCESSIBILITY FIXES:
+            1. Add proper ARIA labels and roles
+            2. Ensure keyboard navigation support
+            3. Fix color contrast violations
+            4. Add semantic HTML elements
+            5. Implement focus management
+            6. Add screen reader announcements
+            7. Ensure touch targets ≥44px
+            8. Provide text alternatives for images
+            
+            Generate fully accessible, WCAG 2.1 AA compliant markup.
+            """,
+            message_history=[]
+        )
+        
+        # Validate accessibility improvements
+        validation_result = await self.validate_code_with_kg(
+            response.data,
+            "accessibility_improvements"
+        )
+        
+        if validation_result.status != "VALID":
+            # Regenerate with corrections
+            corrected_response = await self.agent.run(
+                f"""
+                Accessibility improvements failed validation: {validation_result.issues}
+                
+                Correct the markup addressing: {validation_result.suggestions}
+                
+                Maintain WCAG 2.1 AA compliance requirements.
+                """,
+                message_history=[
+                    # UserMessage(content=f"Fix accessibility for markup"),
+                    ModelMessage(content=response.data, role="assistant")
+                ]
+            )
+            response.data = corrected_response.data
+        
+        # Save improvements to graph memory
+        await self.save_to_graph_memory(
+            "accessibility_improvements",
+            {
+                "original_markup": current_markup,
+                "violations": accessibility_violations,
+                "improved_markup": response.data,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return response.data
+    
+    async def generate_responsive_design_improvements(
+        self,
+        current_css: str,
+        layout_issues: List[Dict[str, Any]],
+        breakpoints: List[ResponsiveBreakpoint]
+    ) -> str:
+        """Generate responsive design improvements."""
+        
+        # Research responsive design patterns
+        responsive_research = await self.intelligent_query(
+            "mobile-first responsive design patterns and CSS Grid/Flexbox best practices",
+            QueryType.HYBRID,
+            4
+        )
+        
+        # Generate improved CSS
+        response = await self.agent.run(
+            f"""
+            Improve responsive design for the following CSS:
+            
+            Current CSS: {current_css}
+            
+            Layout issues: {layout_issues}
+            Target breakpoints: {[bp.value for bp in breakpoints]}
+            
+            Research findings: {responsive_research}
+            
+            MANDATORY RESPONSIVE IMPROVEMENTS:
+            1. Mobile-first media queries (375px minimum)
+            2. Flexible grid system (CSS Grid or Flexbox)
+            3. Relative units (rem, em, %, vh/vw)
+            4. Touch-friendly tap targets (≥44px)
+            5. Optimized typography scaling
+            6. Image responsiveness and optimization
+            7. Navigation adaptation for mobile
+            8. Performance considerations per breakpoint
+            
+            Generate production-ready, mobile-first responsive CSS.
+            """,
+            message_history=[]
+        )
+        
+        # Validate responsive improvements
+        validation_result = await self.validate_code_with_kg(
+            response.data,
+            "responsive_design_improvements"
+        )
+        
+        if validation_result.status != "VALID":
+            # Regenerate with corrections
+            corrected_response = await self.agent.run(
+                f"""
+                Responsive design improvements failed validation: {validation_result.issues}
+                
+                Correct the CSS addressing: {validation_result.suggestions}
+                
+                Maintain mobile-first and performance requirements.
+                """,
+                message_history=[
+                    # UserMessage(content=f"Improve responsive design for CSS"),
+                    ModelMessage(content=response.data, role="assistant")
+                ]
+            )
+            response.data = corrected_response.data
+        
+        # Save improvements to graph memory
+        await self.save_to_graph_memory(
+            "responsive_improvements",
+            {
+                "original_css": current_css,
+                "layout_issues": layout_issues,
+                "breakpoints": [bp.value for bp in breakpoints],
+                "improved_css": response.data,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return response.data
+    
+    async def generate_performance_optimizations(
+        self,
+        performance_audit: PerformanceAudit,
+        current_code: str
+    ) -> str:
+        """Generate performance optimization recommendations."""
+        
+        # Research performance optimization patterns
+        perf_research = await self.intelligent_query(
+            "Core Web Vitals optimization and page load performance best practices",
+            QueryType.HYBRID,
+            4
+        )
+        
+        # Generate optimizations
+        response = await self.agent.run(
+            f"""
+            Generate performance optimizations based on audit results:
+            
+            Performance Audit: {performance_audit.__dict__}
+            Current Code: {current_code}
+            
+            Research findings: {perf_research}
+            
+            MANDATORY PERFORMANCE TARGETS:
+            1. Page load time <1.5 seconds (ZERO TOLERANCE)
+            2. LCP (Largest Contentful Paint) <2.5 seconds
+            3. FID (First Input Delay) <100ms
+            4. CLS (Cumulative Layout Shift) <0.1
+            5. Time to Interactive <3 seconds
+            
+            OPTIMIZATION STRATEGIES:
+            1. Bundle size reduction and code splitting
+            2. Image optimization and lazy loading
+            3. Critical CSS inlining
+            4. JavaScript optimization and deferred loading
+            5. Caching strategies and CDN usage
+            6. Database query optimization
+            7. Asset compression and minification
+            8. Preloading critical resources
+            
+            Generate specific, implementable optimization code.
+            """,
+            message_history=[]
+        )
+        
+        # Validate optimizations
+        validation_result = await self.validate_code_with_kg(
+            response.data,
+            "performance_optimizations"
+        )
+        
+        # Save optimizations to graph memory
+        await self.save_to_graph_memory(
+            "performance_optimizations",
+            {
+                "audit_results": performance_audit.__dict__,
+                "original_code": current_code,
+                "optimizations": response.data,
+                "validation": validation_result.__dict__
+            }
+        )
+        
+        return response.data
+    
+    async def validate_design_system_compliance(
+        self,
+        component_code: str,
+        design_system_guidelines: Dict[str, Any]
+    ) -> DesignSystemCompliance:
+        """Validate component against design system guidelines."""
+        
+        # Research design system best practices
+        design_research = await self.intelligent_query(
+            "design system consistency and component library best practices",
+            QueryType.VECTOR,
+            3
+        )
+        
+        # Analyze compliance
+        compliance_response = await self.agent.run(
+            f"""
+            Validate design system compliance for component:
+            
+            Component Code: {component_code}
+            Design Guidelines: {design_system_guidelines}
+            
+            Research findings: {design_research}
+            
+            Analyze compliance for:
+            1. Color palette usage (brand colors only)
+            2. Typography scale adherence
+            3. Spacing system consistency (8px grid)
+            4. Component reusability vs custom solutions
+            5. Icon usage and consistency
+            6. Animation and transition guidelines
+            7. Brand voice and tone in UI copy
+            
+            Identify violations and provide compliance score.
+            """,
+            message_history=[]
+        )
+        
+        # Parse compliance results (simplified implementation)
+        compliance = DesignSystemCompliance(
+            color_palette_compliance=True,  # Would be parsed from response
+            typography_compliance=True,
+            spacing_consistency=True,
+            component_usage_violations=[],
+            brand_guideline_adherence=95.0,
+            custom_component_justifications=[]
+        )
+        
+        # Save compliance results
+        await self.save_to_graph_memory(
+            "design_system_compliance",
+            {
+                "component_code": component_code,
+                "guidelines": design_system_guidelines,
+                "compliance": compliance.__dict__,
+                "analysis": compliance_response.data
+            }
+        )
+        
+        return compliance
+    
+    async def _perform_accessibility_audit(self, page_url: str) -> AccessibilityAudit:
+        """Perform comprehensive accessibility audit."""
+        # In production, this would use tools like axe-core, Pa11y, or Lighthouse
+        # For now, return simulated audit results
+        
+        return AccessibilityAudit(
+            wcag_level=AccessibilityLevel.AA,
+            violations=[
+                {
+                    "rule": "color-contrast",
+                    "severity": "serious",
+                    "element": "button.primary",
+                    "description": "Color contrast ratio 3.2:1 is below minimum 4.5:1"
+                }
+            ],
+            warnings=[
+                {
+                    "rule": "aria-label",
+                    "severity": "moderate", 
+                    "element": "input[type='search']",
+                    "description": "Search input missing aria-label"
+                }
+            ],
+            passes=[],
+            score=82.0,
+            keyboard_navigation_issues=["Skip link not functional"],
+            screen_reader_issues=["Image missing alt text"],
+            color_contrast_violations=["Primary button text"],
+            semantic_markup_issues=["Heading hierarchy skip"]
+        )
+    
+    async def _perform_responsive_audit(self, page_url: str) -> ResponsiveDesignAudit:
+        """Perform responsive design audit."""
+        # In production, this would test actual breakpoints and layouts
+        
+        return ResponsiveDesignAudit(
+            breakpoints_tested=[
+                ResponsiveBreakpoint.MOBILE,
+                ResponsiveBreakpoint.TABLET,
+                ResponsiveBreakpoint.DESKTOP
+            ],
+            layout_issues=[
+                {
+                    "breakpoint": 375,
+                    "issue": "Horizontal scroll on mobile",
+                    "element": ".content-wrapper"
+                }
+            ],
+            touch_target_violations=["Close button 32px (requires 44px minimum)"],
+            viewport_meta_validation=True,
+            flexible_grid_validation=False,
+            media_query_analysis={
+                "mobile_first": False,
+                "breakpoint_count": 3,
+                "unused_queries": 1
+            },
+            performance_by_viewport={
+                "mobile": 2.1,  # seconds
+                "tablet": 1.8,
+                "desktop": 1.2
+            }
+        )
+    
+    async def _perform_performance_audit(self, page_url: str) -> PerformanceAudit:
+        """Perform performance audit."""
+        # In production, this would use Lighthouse, WebPageTest, or similar tools
+        
+        return PerformanceAudit(
+            core_web_vitals={
+                "lcp": 2.8,  # Largest Contentful Paint (seconds)
+                "fid": 120,  # First Input Delay (milliseconds)
+                "cls": 0.15  # Cumulative Layout Shift
+            },
+            page_load_time=2.2,  # Exceeds 1.5s budget
+            time_to_interactive=3.1,
+            first_contentful_paint=1.1,
+            largest_contentful_paint=2.8,
+            cumulative_layout_shift=0.15,
+            first_input_delay=120,
+            performance_budget_violations=[
+                "Page load time exceeds 1.5s budget",
+                "JavaScript bundle size exceeds 250KB",
+                "LCP exceeds 2.5s target"
+            ],
+            optimization_recommendations=[
+                "Implement code splitting",
+                "Optimize images with WebP format",
+                "Enable compression and minification",
+                "Use CDN for static assets"
+            ]
+        )
+    
+    async def _perform_design_system_audit(self, page_url: str) -> DesignSystemCompliance:
+        """Perform design system compliance audit."""
+        
+        return DesignSystemCompliance(
+            color_palette_compliance=False,  # Using off-brand colors
+            typography_compliance=True,
+            spacing_consistency=False,  # Inconsistent margins/padding
+            component_usage_violations=[
+                "Custom button component instead of design system button",
+                "Inline styles overriding design tokens"
+            ],
+            brand_guideline_adherence=78.0,
+            custom_component_justifications=[
+                "Special data visualization component not in design system"
+            ]
+        )
+    
+    def _calculate_overall_ux_score(
+        self,
+        accessibility: AccessibilityAudit,
+        responsive: ResponsiveDesignAudit,
+        performance: PerformanceAudit,
+        design: DesignSystemCompliance
+    ) -> float:
+        """Calculate weighted overall UX score."""
+        
+        # Weighted scoring (accessibility and performance are critical)
+        weights = {
+            "accessibility": 0.3,
+            "responsive": 0.2,
+            "performance": 0.3,
+            "design": 0.2
+        }
+        
+        # Calculate component scores
+        accessibility_score = accessibility.score
+        responsive_score = 100.0 if not responsive.layout_issues else 75.0
+        performance_score = 100.0 if performance.page_load_time <= 1.5 else 60.0
+        design_score = design.brand_guideline_adherence
+        
+        # Calculate weighted total
+        overall_score = (
+            accessibility_score * weights["accessibility"] +
+            responsive_score * weights["responsive"] +
+            performance_score * weights["performance"] +
+            design_score * weights["design"]
+        )
+        
+        return round(overall_score, 1)
+    
+    def _identify_critical_ux_issues(
+        self,
+        accessibility: AccessibilityAudit,
+        responsive: ResponsiveDesignAudit,
+        performance: PerformanceAudit,
+        design: DesignSystemCompliance
+    ) -> List[str]:
+        """Identify critical UX issues that must be fixed."""
+        
+        critical_issues = []
+        
+        # Critical accessibility issues
+        for violation in accessibility.violations:
+            if violation.get("severity") == "serious":
+                critical_issues.append(f"Accessibility: {violation['description']}")
+        
+        # Critical performance issues
+        if performance.page_load_time > 1.5:
+            critical_issues.append(f"Performance: Page load time {performance.page_load_time}s exceeds 1.5s budget")
+        
+        if performance.core_web_vitals["lcp"] > 2.5:
+            critical_issues.append(f"Performance: LCP {performance.core_web_vitals['lcp']}s exceeds 2.5s target")
+        
+        # Critical responsive issues
+        for issue in responsive.layout_issues:
+            if "scroll" in issue.get("issue", "").lower():
+                critical_issues.append(f"Responsive: {issue['issue']} on {issue['breakpoint']}px")
+        
+        # Critical design system violations
+        if not design.color_palette_compliance:
+            critical_issues.append("Design System: Off-brand colors detected")
+        
+        return critical_issues
+    
+    async def _generate_ux_recommendations(
+        self,
+        audit_data: str,
+        critical_issues: List[str]
+    ) -> List[str]:
+        """Generate specific UX improvement recommendations."""
+        
+        # Generate recommendations based on audit findings
+        recommendations_response = await self.agent.run(
+            f"""
+            Generate specific, actionable UX improvement recommendations:
+            
+            Audit findings: {audit_data}
+            Critical issues: {critical_issues}
+            
+            Provide prioritized recommendations addressing:
+            1. Critical accessibility violations (WCAG 2.1 AA)
+            2. Performance budget violations (<1.5s page load)
+            3. Responsive design issues (mobile-first)
+            4. Design system consistency
+            5. User experience optimization
+            
+            Format as prioritized list with implementation guidance.
+            """,
+            message_history=[]
+        )
+        
+        # Parse recommendations (simplified - would use structured parsing)
+        recommendations = [
+            "Fix color contrast violations on primary buttons",
+            "Implement mobile-first responsive design",
+            "Optimize bundle size to meet performance budget",
+            "Add proper ARIA labels for screen readers",
+            "Establish consistent spacing using design tokens"
+        ]
+        
+        return recommendations

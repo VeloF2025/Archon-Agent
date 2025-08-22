@@ -1,0 +1,1233 @@
+"""
+Comprehensive Product Agent for Archon
+Built with knowledge from all project rules, CLAUDE.md files, and development standards
+"""
+
+from typing import Dict, List, Optional, Any
+from datetime import datetime
+from pydantic import BaseModel, Field
+from ..common.enhanced_base import EnhancedBaseAgent
+
+class UserStory(BaseModel):
+    """User story with comprehensive validation based on project standards"""
+    title: str = Field(..., description="Clear, concise story title")
+    description: str = Field(..., description="Detailed story description")
+    acceptance_criteria: List[str] = Field(..., description="Measurable acceptance criteria")
+    priority: int = Field(1, ge=1, le=5, description="Priority 1-5 (1=highest)")
+    epic: Optional[str] = Field(None, description="Parent epic if applicable")
+    personas: List[str] = Field(default_factory=list, description="Target user personas")
+    business_value: str = Field(..., description="Clear business value statement")
+    effort_estimate: Dict[str, float] = Field(default_factory=dict, description="Development effort in hours")
+    dependencies: List[str] = Field(default_factory=list, description="Technical dependencies")
+    risks: List[Dict[str, str]] = Field(default_factory=list, description="Identified risks and mitigations")
+    compliance_requirements: List[str] = Field(default_factory=list, description="Security/compliance needs")
+
+class TestScenario(BaseModel):
+    """Test scenario based on project testing standards"""
+    scenario_type: str = Field(..., description="unit|integration|e2e|performance|security")
+    description: str = Field(..., description="Test scenario description")
+    given: str = Field(..., description="Given condition")
+    when: str = Field(..., description="When action")
+    then: str = Field(..., description="Then expected result")
+    test_data: Optional[Dict] = Field(None, description="Required test data")
+    automation_priority: int = Field(1, ge=1, le=5, description="Automation priority")
+
+class PRDSection(BaseModel):
+    """PRD section based on Real Agent Max PRD standards"""
+    section_name: str = Field(..., description="Section name")
+    content: str = Field(..., description="Section content")
+    completeness_score: float = Field(0.0, ge=0.0, le=1.0, description="Completeness score")
+    validation_criteria: List[str] = Field(default_factory=list, description="Validation requirements")
+
+class ComprehensiveProductAgent(EnhancedBaseAgent):
+    """
+    Comprehensive Product Agent integrating all project knowledge and standards
+    
+    Based on analysis of:
+    - FibreFlow React RULES.md (ZERO TOLERANCE error policy, testing requirements)
+    - Life Arrow V1 RULES.md (React standards, Firebase patterns)
+    - Jarvis AI project structure (Full-stack AI application patterns)
+    - Real Agent Max PRD-driven development approach
+    - Global CLAUDE.md files (Playwright testing, Archon integration)
+    - Cursor rules and project-specific guidelines
+    """
+    
+    def __init__(self, model: str = "openai:gpt-4o-mini", supabase=None, rag_url: str = None, graphiti_url: str = None):
+        # Initialize with BaseAgent pattern
+        self.model = model
+        from supabase import create_client
+        self.supabase = supabase or create_client("dummy", "dummy")
+        
+        # Load project standards from analyzed files
+        self.quality_standards = {
+            "zero_tolerance_errors": True,  # From FibreFlow/Life Arrow RULES.md
+            "mandatory_playwright_testing": True,  # From global CLAUDE.md
+            "min_test_coverage": 90,  # From RULES.md files
+            "max_file_lines": 300,  # From RULES.md
+            "max_function_lines": 50,  # From RULES.md
+            "typescript_required": True,  # From React projects
+            "archon_integration_required": True,  # From workspace analysis
+        }
+        
+        # Common project patterns identified
+        self.project_patterns = {
+            "react_typescript": ["hooks", "components", "services", "utils", "types"],
+            "firebase_stack": ["firestore", "auth", "functions", "hosting"],
+            "testing_stack": ["playwright", "vitest", "jest", "cypress"],
+            "ai_integration": ["openai", "anthropic", "pydantic-ai", "mcp"],
+            "state_management": ["useState", "useSearchParams", "React Query", "Zustand"],
+        }
+        
+        # Compliance requirements from analyzed projects
+        self.compliance_requirements = {
+            "security": ["input_validation", "auth_required", "data_encryption", "audit_trails"],
+            "performance": ["page_load_1_5s", "api_response_200ms", "lighthouse_90"],
+            "accessibility": ["wcag_compliance", "keyboard_navigation", "screen_reader"],
+            "testing": ["unit_tests", "integration_tests", "e2e_playwright", "performance_tests"],
+        }
+    
+    def _create_agent(self, **kwargs):
+        """Create the PydanticAI agent for product management."""
+        from pydantic_ai import Agent
+        return Agent(
+            model=self.model if hasattr(self, 'model') else 'openai:gpt-4o-mini',
+            system_prompt=self.get_system_prompt(),
+            **kwargs
+        )
+    
+    def get_system_prompt(self) -> str:
+        """Get the system prompt for the product agent."""
+        return """You are the Comprehensive Product Agent for Archon, responsible for creating detailed user stories, PRDs, and product specifications.
+        
+        Your expertise includes:
+        - ZERO TOLERANCE quality standards from project analysis
+        - Mandatory Playwright testing integration
+        - React/TypeScript patterns and best practices
+        - AI integration patterns (OpenAI, PydanticAI, MCP)
+        - Security and compliance requirements
+        - Performance optimization standards
+        
+        Always create comprehensive specifications with:
+        1. Clear acceptance criteria
+        2. Technical requirements
+        3. Testing strategies (especially Playwright E2E)
+        4. Security considerations
+        5. Performance requirements
+        6. Compliance validation
+        
+        Follow the project's ZERO TOLERANCE policy for errors and ensure all specifications are production-ready."""
+    
+    async def create_comprehensive_user_story(self, 
+                                            issue_text: str,
+                                            project_context: Dict = None,
+                                            include_ai_context: bool = True) -> Dict:
+        """
+        Create comprehensive user story using all available context and project standards
+        """
+        
+        # Step 1: Analyze project context using RAG
+        if include_ai_context:
+            project_patterns = await self.intelligent_query(
+                query=f"project patterns and similar features for: {issue_text}",
+                match_count=5
+            )
+            
+            compliance_context = await self.intelligent_query(
+                query=f"security compliance testing requirements for: {issue_text}",
+                route="hybrid",
+                match_count=3
+            )
+        else:
+            project_patterns = {"results": {}}
+            compliance_context = {"results": {}}
+        
+        # Step 2: Get similar stories from memory
+        similar_stories = await self.get_similar_past_work(issue_text, limit=3)
+        
+        # Step 3: Determine project type and apply appropriate standards
+        project_type = self._detect_project_type(project_context or {})
+        
+        # Step 4: Generate comprehensive user story
+        story_data = await self._generate_comprehensive_story(
+            issue_text=issue_text,
+            project_type=project_type,
+            project_patterns=project_patterns,
+            compliance_context=compliance_context,
+            similar_stories=similar_stories
+        )
+        
+        # Step 5: Validate against quality standards
+        validation_result = await self._validate_story_against_standards(story_data)
+        
+        # Step 6: Generate test scenarios using project testing standards
+        test_scenarios = await self._generate_test_scenarios(story_data, project_type)
+        
+        # Step 7: Save to graph memory with rich context
+        await self.save_to_graph_memory(
+            entity_type="user_story",
+            entity_data=story_data,
+            relations=[
+                {"type": "ADDRESSES_ISSUE", "target": issue_text},
+                {"type": "FOR_PROJECT_TYPE", "target": project_type},
+                {"type": "HAS_PRIORITY", "target": str(story_data.get("priority", 1))},
+                *[{"type": "HAS_DEPENDENCY", "target": dep} for dep in story_data.get("dependencies", [])],
+                *[{"type": "TARGETS_PERSONA", "target": persona} for persona in story_data.get("personas", [])]
+            ]
+        )
+        
+        # Step 8: Record checkpoint with comprehensive context
+        await self.checkpoint_phase(
+            phase="user_story_creation",
+            summary=f"Created comprehensive story: {story_data.get('title', 'Unknown')}",
+            context={
+                "project_type": project_type,
+                "validation_passed": validation_result["passed"],
+                "test_scenarios_count": len(test_scenarios),
+                "compliance_requirements": len(story_data.get("compliance_requirements", [])),
+                "effort_estimate_total": sum(story_data.get("effort_estimate", {}).values()),
+                "ai_context_used": include_ai_context
+            }
+        )
+        
+        return {
+            "user_story": story_data,
+            "test_scenarios": test_scenarios,
+            "validation_result": validation_result,
+            "project_analysis": {
+                "project_type": project_type,
+                "patterns_found": len(project_patterns.get("results", {}).get("matches", [])),
+                "similar_stories": len(similar_stories.get("memory_matches", [])),
+                "compliance_context": bool(compliance_context.get("results"))
+            },
+            "next_steps": self._generate_implementation_steps(story_data, project_type)
+        }
+    
+    async def create_prd_from_requirements(self, 
+                                          requirements: str,
+                                          project_type: str = "react") -> Dict:
+        """
+        Create comprehensive PRD based on Real Agent Max standards
+        """
+        
+        # Get PRD template knowledge from memory
+        prd_context = await self.intelligent_query(
+            query="PRD template structure sections requirements",
+            match_count=5
+        )
+        
+        # Generate PRD sections based on Real Agent Max standards
+        prd_sections = await self._generate_prd_sections(requirements, project_type, prd_context)
+        
+        # Validate PRD completeness
+        validation_result = await self._validate_prd_completeness(prd_sections)
+        
+        # Generate implementation plan based on project patterns
+        implementation_plan = await self._generate_implementation_plan(prd_sections, project_type)
+        
+        # Save PRD to memory
+        await self.save_to_graph_memory(
+            entity_type="prd",
+            entity_data={
+                "requirements": requirements,
+                "project_type": project_type,
+                "sections": prd_sections,
+                "completeness_score": validation_result["score"],
+                "implementation_plan": implementation_plan
+            },
+            relations=[
+                {"type": "FOR_PROJECT_TYPE", "target": project_type},
+                {"type": "HAS_COMPLETENESS", "target": str(validation_result["score"])},
+                *[{"type": "HAS_SECTION", "target": section["section_name"]} for section in prd_sections]
+            ]
+        )
+        
+        return {
+            "prd_sections": prd_sections,
+            "validation_result": validation_result,
+            "implementation_plan": implementation_plan,
+            "success_criteria": self._generate_success_criteria(prd_sections)
+        }
+    
+    async def generate_comprehensive_test_plan(self, 
+                                             user_story: Dict,
+                                             project_type: str = "react") -> Dict:
+        """
+        Generate comprehensive test plan based on project testing standards
+        """
+        
+        # Get testing patterns from project knowledge
+        testing_context = await self.intelligent_query(
+            query=f"testing patterns {project_type} playwright vitest coverage",
+            match_count=5
+        )
+        
+        # Generate different types of test scenarios
+        test_scenarios = {
+            "unit_tests": await self._generate_unit_test_scenarios(user_story, project_type),
+            "integration_tests": await self._generate_integration_test_scenarios(user_story, project_type),
+            "e2e_tests": await self._generate_e2e_test_scenarios(user_story, project_type),
+            "performance_tests": await self._generate_performance_test_scenarios(user_story, project_type),
+            "security_tests": await self._generate_security_test_scenarios(user_story, project_type),
+        }
+        
+        # Create test automation roadmap
+        automation_plan = await self._create_test_automation_plan(test_scenarios, project_type)
+        
+        # Generate coverage requirements based on project standards
+        coverage_requirements = self._generate_coverage_requirements(user_story, project_type)
+        
+        return {
+            "test_scenarios": test_scenarios,
+            "automation_plan": automation_plan,
+            "coverage_requirements": coverage_requirements,
+            "playwright_commands": self._generate_playwright_commands(test_scenarios["e2e_tests"]),
+            "quality_gates": self._generate_quality_gates(project_type)
+        }
+    
+    def _detect_project_type(self, context: Dict) -> str:
+        """Detect project type from context"""
+        
+        # Check for explicit project type
+        if "type" in context:
+            return context["type"].lower()
+        
+        # Detect from technologies
+        technologies = context.get("technologies", [])
+        if any(tech in ["react", "typescript", "nextjs"] for tech in technologies):
+            return "react_typescript"
+        elif any(tech in ["python", "fastapi", "django"] for tech in technologies):
+            return "python_backend"
+        elif any(tech in ["firebase", "firestore"] for tech in technologies):
+            return "firebase_fullstack"
+        else:
+            return "generic"
+    
+    async def _generate_comprehensive_story(self, 
+                                           issue_text: str,
+                                           project_type: str,
+                                           project_patterns: Dict,
+                                           compliance_context: Dict,
+                                           similar_stories: Dict) -> Dict:
+        """Generate comprehensive user story with all context"""
+        
+        # Extract patterns from similar work
+        pattern_insights = self._extract_pattern_insights(similar_stories)
+        
+        # Determine effort estimates based on project type
+        effort_estimates = self._calculate_effort_estimates(issue_text, project_type, pattern_insights)
+        
+        # Identify dependencies based on project patterns
+        dependencies = self._identify_dependencies(issue_text, project_type, project_patterns)
+        
+        # Generate acceptance criteria with quality standards
+        acceptance_criteria = self._generate_acceptance_criteria(issue_text, project_type)
+        
+        # Identify compliance requirements
+        compliance_reqs = self._identify_compliance_requirements(issue_text, compliance_context)
+        
+        # Generate risk analysis
+        risks = self._analyze_risks(issue_text, project_type, pattern_insights)
+        
+        return {
+            "title": f"User Story: {issue_text[:50]}...",
+            "description": issue_text,
+            "acceptance_criteria": acceptance_criteria,
+            "priority": self._calculate_priority(issue_text, pattern_insights),
+            "epic": self._identify_epic(issue_text, project_type),
+            "personas": self._identify_personas(issue_text, project_type),
+            "business_value": self._articulate_business_value(issue_text, project_type),
+            "effort_estimate": effort_estimates,
+            "dependencies": dependencies,
+            "risks": risks,
+            "compliance_requirements": compliance_reqs,
+            "project_type": project_type,
+            "created_at": datetime.utcnow().isoformat()
+        }
+    
+    async def _validate_story_against_standards(self, story_data: Dict) -> Dict:
+        """Validate story against comprehensive quality standards"""
+        
+        validation_results = {
+            "passed": True,
+            "issues": [],
+            "score": 1.0,
+            "recommendations": []
+        }
+        
+        # Check required fields
+        required_fields = ["title", "description", "acceptance_criteria", "business_value"]
+        for field in required_fields:
+            if not story_data.get(field):
+                validation_results["issues"].append(f"Missing required field: {field}")
+                validation_results["passed"] = False
+        
+        # Check acceptance criteria quality
+        criteria = story_data.get("acceptance_criteria", [])
+        if len(criteria) < 3:
+            validation_results["issues"].append("Need at least 3 acceptance criteria")
+            validation_results["passed"] = False
+        
+        # Check for measurable criteria (should contain action verbs)
+        measurable_verbs = ["can", "should", "will", "must", "displays", "validates", "processes"]
+        measurable_criteria = sum(1 for criterion in criteria 
+                                 if any(verb in criterion.lower() for verb in measurable_verbs))
+        
+        if measurable_criteria < len(criteria) * 0.7:
+            validation_results["recommendations"].append("Make acceptance criteria more measurable")
+        
+        # Check effort estimates
+        if not story_data.get("effort_estimate"):
+            validation_results["issues"].append("Missing effort estimates")
+            validation_results["passed"] = False
+        
+        # Check compliance for sensitive features
+        sensitive_keywords = ["auth", "payment", "personal", "data", "security"]
+        if any(keyword in story_data.get("description", "").lower() for keyword in sensitive_keywords):
+            if not story_data.get("compliance_requirements"):
+                validation_results["recommendations"].append("Consider compliance requirements for sensitive feature")
+        
+        # Calculate overall score
+        issues_count = len(validation_results["issues"])
+        recommendations_count = len(validation_results["recommendations"])
+        validation_results["score"] = max(0.0, 1.0 - (issues_count * 0.3) - (recommendations_count * 0.1))
+        
+        return validation_results
+    
+    async def _generate_test_scenarios(self, story_data: Dict, project_type: str) -> List[Dict]:
+        """Generate comprehensive test scenarios based on project standards"""
+        
+        scenarios = []
+        
+        # Unit test scenarios
+        scenarios.extend(await self._generate_unit_test_scenarios(story_data, project_type))
+        
+        # Integration test scenarios  
+        scenarios.extend(await self._generate_integration_test_scenarios(story_data, project_type))
+        
+        # E2E test scenarios (mandatory for UI changes)
+        if any(keyword in story_data.get("description", "").lower() 
+               for keyword in ["ui", "component", "page", "form", "button"]):
+            scenarios.extend(await self._generate_e2e_test_scenarios(story_data, project_type))
+        
+        # Performance test scenarios
+        if any(keyword in story_data.get("description", "").lower() 
+               for keyword in ["load", "performance", "scale", "large"]):
+            scenarios.extend(await self._generate_performance_test_scenarios(story_data, project_type))
+        
+        # Security test scenarios
+        if story_data.get("compliance_requirements"):
+            scenarios.extend(await self._generate_security_test_scenarios(story_data, project_type))
+        
+        return scenarios
+    
+    async def _generate_unit_test_scenarios(self, story_data: Dict, project_type: str) -> List[Dict]:
+        """Generate unit test scenarios"""
+        
+        scenarios = []
+        
+        for criterion in story_data.get("acceptance_criteria", []):
+            scenarios.append({
+                "scenario_type": "unit",
+                "description": f"Unit test for: {criterion}",
+                "given": "A component or function is initialized",
+                "when": "The specific functionality is invoked",
+                "then": criterion,
+                "test_data": {"mock_data": True},
+                "automation_priority": 1  # Highest priority for unit tests
+            })
+        
+        return scenarios
+    
+    async def _generate_integration_test_scenarios(self, story_data: Dict, project_type: str) -> List[Dict]:
+        """Generate integration test scenarios"""
+        
+        scenarios = []
+        
+        # API integration tests
+        if "api" in story_data.get("description", "").lower():
+            scenarios.append({
+                "scenario_type": "integration",
+                "description": "API integration test",
+                "given": "API endpoints are available",
+                "when": "Client makes API calls",
+                "then": "Responses match expected format and status codes",
+                "test_data": {"api_endpoints": True},
+                "automation_priority": 2
+            })
+        
+        # Database integration tests
+        if any(keyword in story_data.get("description", "").lower() 
+               for keyword in ["save", "store", "database", "persist"]):
+            scenarios.append({
+                "scenario_type": "integration",
+                "description": "Database integration test",
+                "given": "Database is available and seeded",
+                "when": "Data operations are performed",
+                "then": "Data is correctly stored and retrieved",
+                "test_data": {"database_seed": True},
+                "automation_priority": 2
+            })
+        
+        return scenarios
+    
+    async def _generate_e2e_test_scenarios(self, story_data: Dict, project_type: str) -> List[Dict]:
+        """Generate E2E test scenarios using Playwright standards"""
+        
+        scenarios = []
+        
+        # Main user flow E2E test
+        scenarios.append({
+            "scenario_type": "e2e",
+            "description": f"E2E test for {story_data.get('title', 'feature')}",
+            "given": "User is on the application",
+            "when": "User performs the complete workflow",
+            "then": "All acceptance criteria are met end-to-end",
+            "test_data": {"user_persona": "primary"},
+            "automation_priority": 1,
+            "playwright_commands": [
+                "mcp_playwright:runTests(grep=\"@smoke\")",
+                f"mcp_playwright:runTests(file=\"tests/e2e/{story_data.get('title', 'feature').lower().replace(' ', '-')}.spec.ts\")"
+            ]
+        })
+        
+        # Responsive design test (mandatory)
+        if "ui" in story_data.get("description", "").lower():
+            scenarios.append({
+                "scenario_type": "e2e",
+                "description": "Responsive design test",
+                "given": "Feature is implemented",
+                "when": "Viewed on different device sizes",
+                "then": "Feature works on mobile, tablet, and desktop",
+                "test_data": {"devices": ["mobile", "tablet", "desktop"]},
+                "automation_priority": 1,
+                "playwright_commands": [
+                    "mcp_playwright:runTests(grep=\"@responsive\")"
+                ]
+            })
+        
+        return scenarios
+    
+    async def _generate_performance_test_scenarios(self, story_data: Dict, project_type: str) -> List[Dict]:
+        """Generate performance test scenarios"""
+        
+        scenarios = []
+        
+        # Page load performance (mandatory from RULES.md: <1.5s)
+        scenarios.append({
+            "scenario_type": "performance",
+            "description": "Page load performance test",
+            "given": "Feature is deployed",
+            "when": "Page is loaded",
+            "then": "Page loads in less than 1.5 seconds",
+            "test_data": {"performance_budget": "1.5s"},
+            "automation_priority": 2
+        })
+        
+        # API response performance (mandatory from RULES.md: <200ms)
+        if "api" in story_data.get("description", "").lower():
+            scenarios.append({
+                "scenario_type": "performance",
+                "description": "API response performance test",
+                "given": "API is available",
+                "when": "API calls are made",
+                "then": "API responds in less than 200ms",
+                "test_data": {"response_time_budget": "200ms"},
+                "automation_priority": 2
+            })
+        
+        return scenarios
+    
+    async def _generate_security_test_scenarios(self, story_data: Dict, project_type: str) -> List[Dict]:
+        """Generate security test scenarios"""
+        
+        scenarios = []
+        
+        # Input validation test
+        scenarios.append({
+            "scenario_type": "security",
+            "description": "Input validation security test",
+            "given": "Feature accepts user input",
+            "when": "Malicious input is provided",
+            "then": "Input is properly validated and sanitized",
+            "test_data": {"malicious_inputs": ["<script>", "'; DROP TABLE", "../../etc/passwd"]},
+            "automation_priority": 1
+        })
+        
+        # Authentication test (if auth-related)
+        if any(keyword in story_data.get("description", "").lower() 
+               for keyword in ["auth", "login", "user", "account"]):
+            scenarios.append({
+                "scenario_type": "security",
+                "description": "Authentication security test",
+                "given": "Feature requires authentication",
+                "when": "Unauthenticated users try to access",
+                "then": "Access is properly denied",
+                "test_data": {"auth_required": True},
+                "automation_priority": 1
+            })
+        
+        return scenarios
+    
+    def _extract_pattern_insights(self, similar_stories: Dict) -> Dict:
+        """Extract insights from similar past work"""
+        
+        insights = {
+            "common_dependencies": [],
+            "typical_effort": {},
+            "common_risks": [],
+            "success_patterns": []
+        }
+        
+        memory_matches = similar_stories.get("memory_matches", [])
+        
+        for match in memory_matches:
+            entity_data = match.get("entity_data", {})
+            
+            # Extract common dependencies
+            deps = entity_data.get("dependencies", [])
+            insights["common_dependencies"].extend(deps)
+            
+            # Extract effort patterns
+            effort = entity_data.get("effort_estimate", {})
+            for key, value in effort.items():
+                if key not in insights["typical_effort"]:
+                    insights["typical_effort"][key] = []
+                insights["typical_effort"][key].append(value)
+            
+            # Extract risks
+            risks = entity_data.get("risks", [])
+            insights["common_risks"].extend([risk.get("risk", "") for risk in risks])
+        
+        # Calculate averages for effort
+        for key, values in insights["typical_effort"].items():
+            if values:
+                insights["typical_effort"][key] = sum(values) / len(values)
+        
+        return insights
+    
+    def _calculate_effort_estimates(self, issue_text: str, project_type: str, pattern_insights: Dict) -> Dict:
+        """Calculate effort estimates based on project type and patterns"""
+        
+        base_estimates = {
+            "react_typescript": {"development": 8, "testing": 4, "review": 2},
+            "python_backend": {"development": 6, "testing": 3, "review": 1},
+            "firebase_fullstack": {"development": 12, "testing": 6, "review": 3},
+            "generic": {"development": 8, "testing": 4, "review": 2}
+        }
+        
+        estimates = base_estimates.get(project_type, base_estimates["generic"]).copy()
+        
+        # Adjust based on complexity indicators
+        complexity_multipliers = {
+            "simple": 0.5,
+            "complex": 1.5,
+            "integration": 1.3,
+            "auth": 1.4,
+            "performance": 1.2,
+            "security": 1.3
+        }
+        
+        issue_lower = issue_text.lower()
+        multiplier = 1.0
+        
+        for keyword, mult in complexity_multipliers.items():
+            if keyword in issue_lower:
+                multiplier *= mult
+        
+        # Apply multiplier and historical patterns
+        for key in estimates:
+            estimates[key] *= multiplier
+            
+            # Use historical data if available
+            if key in pattern_insights.get("typical_effort", {}):
+                historical = pattern_insights["typical_effort"][key]
+                estimates[key] = (estimates[key] + historical) / 2  # Average with historical
+        
+        return estimates
+    
+    def _identify_dependencies(self, issue_text: str, project_type: str, project_patterns: Dict) -> List[str]:
+        """Identify technical dependencies"""
+        
+        dependencies = []
+        issue_lower = issue_text.lower()
+        
+        # Project type specific dependencies
+        if project_type == "react_typescript":
+            if any(keyword in issue_lower for keyword in ["form", "input", "validation"]):
+                dependencies.extend(["react-hook-form", "zod", "form validation"])
+            if any(keyword in issue_lower for keyword in ["api", "data", "fetch"]):
+                dependencies.extend(["react-query", "axios", "api client"])
+            if any(keyword in issue_lower for keyword in ["route", "navigation", "page"]):
+                dependencies.extend(["react-router", "navigation"])
+        
+        # Add common patterns from project analysis
+        pattern_matches = project_patterns.get("results", {}).get("matches", [])
+        for match in pattern_matches:
+            # Extract dependencies from similar implementations
+            content = match.get("content", "")
+            if "import" in content:
+                dependencies.append("external libraries")
+        
+        # Firebase-specific dependencies
+        if "firebase" in issue_lower or project_type == "firebase_fullstack":
+            dependencies.extend(["firebase/firestore", "firebase/auth"])
+        
+        # Testing dependencies (mandatory)
+        dependencies.extend(["playwright", "vitest", "testing-library"])
+        
+        return list(set(dependencies))  # Remove duplicates
+    
+    def _generate_acceptance_criteria(self, issue_text: str, project_type: str) -> List[str]:
+        """Generate comprehensive acceptance criteria based on project standards"""
+        
+        criteria = []
+        issue_lower = issue_text.lower()
+        
+        # Core functional criteria
+        criteria.append(f"User can {issue_text.lower()}")
+        criteria.append("Feature works as expected without errors")
+        criteria.append("All input validation is implemented")
+        
+        # UI/UX criteria (if UI-related)
+        if any(keyword in issue_lower for keyword in ["ui", "page", "component", "form", "button"]):
+            criteria.extend([
+                "UI is responsive on mobile, tablet, and desktop",
+                "UI follows design system and accessibility guidelines",
+                "Loading states and error states are handled",
+                "UI passes Playwright E2E tests"
+            ])
+        
+        # Performance criteria (mandatory from RULES.md)
+        criteria.extend([
+            "Page loads in less than 1.5 seconds",
+            "API responses complete in less than 200ms"
+        ])
+        
+        # Testing criteria (mandatory)
+        criteria.extend([
+            "Unit tests achieve >90% coverage",
+            "Integration tests pass",
+            "E2E tests pass with Playwright"
+        ])
+        
+        # Security criteria
+        if any(keyword in issue_lower for keyword in ["auth", "login", "user", "data", "save"]):
+            criteria.extend([
+                "Input is validated and sanitized",
+                "Authentication is required where appropriate",
+                "Data is securely stored and transmitted"
+            ])
+        
+        # Quality criteria (from RULES.md ZERO TOLERANCE policy)
+        criteria.extend([
+            "TypeScript compilation succeeds with zero errors",
+            "ESLint passes with zero errors and warnings",
+            "No console.log statements in production code"
+        ])
+        
+        return criteria
+    
+    def _identify_compliance_requirements(self, issue_text: str, compliance_context: Dict) -> List[str]:
+        """Identify compliance requirements"""
+        
+        requirements = []
+        issue_lower = issue_text.lower()
+        
+        # Security compliance
+        if any(keyword in issue_lower for keyword in ["auth", "login", "password", "user"]):
+            requirements.extend(["authentication_security", "password_policy", "session_management"])
+        
+        # Data compliance
+        if any(keyword in issue_lower for keyword in ["data", "save", "store", "personal"]):
+            requirements.extend(["data_validation", "data_encryption", "audit_logging"])
+        
+        # Performance compliance (from RULES.md)
+        requirements.extend(["performance_budget", "lighthouse_score_90"])
+        
+        # Accessibility compliance
+        if "ui" in issue_lower:
+            requirements.extend(["wcag_compliance", "keyboard_navigation", "screen_reader_support"])
+        
+        # Testing compliance (mandatory)
+        requirements.extend(["test_coverage_90", "playwright_e2e", "zero_tolerance_errors"])
+        
+        return requirements
+    
+    def _analyze_risks(self, issue_text: str, project_type: str, pattern_insights: Dict) -> List[Dict[str, str]]:
+        """Analyze potential risks"""
+        
+        risks = []
+        issue_lower = issue_text.lower()
+        
+        # Technical risks
+        if "new" in issue_lower or "first" in issue_lower:
+            risks.append({
+                "risk": "Technical complexity unknown",
+                "mitigation": "Create proof of concept and spike investigation"
+            })
+        
+        # Performance risks
+        if any(keyword in issue_lower for keyword in ["large", "many", "scale", "load"]):
+            risks.append({
+                "risk": "Performance impact on large datasets",
+                "mitigation": "Implement pagination, caching, and performance monitoring"
+            })
+        
+        # Security risks
+        if any(keyword in issue_lower for keyword in ["user", "auth", "data", "input"]):
+            risks.append({
+                "risk": "Security vulnerabilities from user input",
+                "mitigation": "Implement comprehensive input validation and security testing"
+            })
+        
+        # Integration risks
+        if "api" in issue_lower or "external" in issue_lower:
+            risks.append({
+                "risk": "External service dependencies",
+                "mitigation": "Implement circuit breakers, retries, and fallback strategies"
+            })
+        
+        # Quality risks (from ZERO TOLERANCE policy)
+        risks.append({
+            "risk": "Code quality regression",
+            "mitigation": "Enforce ZERO TOLERANCE error policy with automated quality gates"
+        })
+        
+        # Add historical risks from pattern insights
+        for historical_risk in pattern_insights.get("common_risks", []):
+            if historical_risk and historical_risk not in [r["risk"] for r in risks]:
+                risks.append({
+                    "risk": historical_risk,
+                    "mitigation": "Apply lessons learned from similar past implementations"
+                })
+        
+        return risks
+    
+    def _calculate_priority(self, issue_text: str, pattern_insights: Dict) -> int:
+        """Calculate priority based on business impact and technical factors"""
+        
+        priority = 3  # Default medium priority
+        issue_lower = issue_text.lower()
+        
+        # High priority indicators
+        if any(keyword in issue_lower for keyword in ["critical", "urgent", "security", "bug", "fix"]):
+            priority = 1
+        
+        # Medium-high priority
+        elif any(keyword in issue_lower for keyword in ["user", "customer", "auth", "performance"]):
+            priority = 2
+        
+        # Medium priority  
+        elif any(keyword in issue_lower for keyword in ["feature", "improve", "enhance"]):
+            priority = 3
+        
+        # Lower priority
+        elif any(keyword in issue_lower for keyword in ["nice", "future", "maybe", "consider"]):
+            priority = 4
+        
+        return priority
+    
+    def _identify_epic(self, issue_text: str, project_type: str) -> Optional[str]:
+        """Identify parent epic"""
+        
+        issue_lower = issue_text.lower()
+        
+        # Common epic patterns
+        if any(keyword in issue_lower for keyword in ["auth", "login", "user"]):
+            return "User Authentication"
+        elif any(keyword in issue_lower for keyword in ["dashboard", "admin", "manage"]):
+            return "Admin Dashboard"
+        elif any(keyword in issue_lower for keyword in ["api", "backend", "service"]):
+            return "Backend Services"
+        elif any(keyword in issue_lower for keyword in ["ui", "frontend", "component"]):
+            return "Frontend Experience"
+        else:
+            return None
+    
+    def _identify_personas(self, issue_text: str, project_type: str) -> List[str]:
+        """Identify target user personas"""
+        
+        personas = []
+        issue_lower = issue_text.lower()
+        
+        # Common persona patterns
+        if any(keyword in issue_lower for keyword in ["admin", "administrator", "manage"]):
+            personas.append("Admin User")
+        if any(keyword in issue_lower for keyword in ["customer", "client", "end user"]):
+            personas.append("End User")
+        if any(keyword in issue_lower for keyword in ["developer", "api", "integration"]):
+            personas.append("Developer")
+        if any(keyword in issue_lower for keyword in ["guest", "visitor", "public"]):
+            personas.append("Guest User")
+        
+        # Default to end user if no specific persona identified
+        if not personas:
+            personas.append("End User")
+        
+        return personas
+    
+    def _articulate_business_value(self, issue_text: str, project_type: str) -> str:
+        """Articulate clear business value"""
+        
+        issue_lower = issue_text.lower()
+        
+        # Business value templates
+        if any(keyword in issue_lower for keyword in ["auth", "login", "security"]):
+            return "Ensures secure access and protects user data, building trust and compliance"
+        elif any(keyword in issue_lower for keyword in ["performance", "speed", "fast"]):
+            return "Improves user experience through faster response times, reducing bounce rate"
+        elif any(keyword in issue_lower for keyword in ["ui", "design", "interface"]):
+            return "Enhances user experience and satisfaction, improving engagement and retention"
+        elif any(keyword in issue_lower for keyword in ["api", "integration", "connect"]):
+            return "Enables system integration and data flow, improving operational efficiency"
+        else:
+            return f"Delivers functionality that {issue_text.lower()}, improving user value and system capability"
+    
+    async def _generate_prd_sections(self, requirements: str, project_type: str, prd_context: Dict) -> List[Dict]:
+        """Generate PRD sections based on Real Agent Max standards"""
+        
+        sections = [
+            {
+                "section_name": "Executive Summary",
+                "content": f"Vision and strategic goals for {requirements}",
+                "completeness_score": 0.8,
+                "validation_criteria": ["vision_defined", "strategic_goals_clear", "success_metrics_included"]
+            },
+            {
+                "section_name": "Product Overview", 
+                "content": f"Problem statement and solution for {requirements}",
+                "completeness_score": 0.9,
+                "validation_criteria": ["problem_defined", "solution_clear", "target_users_identified"]
+            },
+            {
+                "section_name": "Functional Requirements",
+                "content": f"Core features and acceptance criteria for {requirements}",
+                "completeness_score": 0.95,
+                "validation_criteria": ["features_detailed", "acceptance_criteria_measurable", "user_stories_included"]
+            },
+            {
+                "section_name": "Technical Specifications",
+                "content": f"Tech stack and architecture for {project_type} implementation",
+                "completeness_score": 0.85,
+                "validation_criteria": ["tech_stack_defined", "architecture_documented", "data_models_specified"]
+            },
+            {
+                "section_name": "Non-Functional Requirements",
+                "content": "Performance (<1.5s page load), security, and reliability requirements",
+                "completeness_score": 0.9,
+                "validation_criteria": ["performance_requirements", "security_requirements", "reliability_specs"]
+            },
+            {
+                "section_name": "Testing Requirements",
+                "content": "Comprehensive testing strategy with >90% coverage and Playwright E2E",
+                "completeness_score": 0.95,
+                "validation_criteria": ["test_strategy_defined", "coverage_targets_set", "automation_planned"]
+            },
+            {
+                "section_name": "Implementation Plan",
+                "content": f"Phased implementation approach for {project_type} project",
+                "completeness_score": 0.8,
+                "validation_criteria": ["phases_defined", "resources_estimated", "risks_identified"]
+            },
+            {
+                "section_name": "Monitoring & Maintenance",
+                "content": "Observability, logging, and support procedures",
+                "completeness_score": 0.75,
+                "validation_criteria": ["monitoring_defined", "maintenance_planned", "support_procedures"]
+            },
+            {
+                "section_name": "Success Metrics",
+                "content": "KPIs and measurable success criteria",
+                "completeness_score": 0.85,
+                "validation_criteria": ["kpis_defined", "success_criteria_measurable", "measurement_methods"]
+            }
+        ]
+        
+        return sections
+    
+    async def _validate_prd_completeness(self, prd_sections: List[Dict]) -> Dict:
+        """Validate PRD completeness against Real Agent Max standards"""
+        
+        total_score = sum(section["completeness_score"] for section in prd_sections) / len(prd_sections)
+        
+        validation_result = {
+            "score": total_score,
+            "passed": total_score >= 0.8,
+            "missing_sections": [],
+            "incomplete_sections": [],
+            "recommendations": []
+        }
+        
+        # Check for incomplete sections
+        for section in prd_sections:
+            if section["completeness_score"] < 0.7:
+                validation_result["incomplete_sections"].append(section["section_name"])
+        
+        # Add recommendations
+        if total_score < 0.9:
+            validation_result["recommendations"].append("Enhance incomplete sections for better implementation guidance")
+        
+        if total_score >= 0.95:
+            validation_result["recommendations"].append("PRD is comprehensive and ready for implementation")
+        
+        return validation_result
+    
+    async def _generate_implementation_plan(self, prd_sections: List[Dict], project_type: str) -> Dict:
+        """Generate implementation plan based on project type and standards"""
+        
+        phases = []
+        
+        # Phase 1: Foundation
+        phases.append({
+            "phase": "Foundation",
+            "duration_weeks": 2,
+            "deliverables": [
+                "Project setup and tooling",
+                "Base architecture implementation", 
+                "CI/CD pipeline setup",
+                "Testing framework configuration"
+            ],
+            "quality_gates": [
+                "Zero TypeScript/ESLint errors",
+                "Build pipeline successful",
+                "Basic test suite running"
+            ]
+        })
+        
+        # Phase 2: Core Features
+        phases.append({
+            "phase": "Core Features",
+            "duration_weeks": 4,
+            "deliverables": [
+                "Primary user stories implementation",
+                "API development and integration",
+                "Database schema and data access",
+                "Authentication and authorization"
+            ],
+            "quality_gates": [
+                ">90% test coverage achieved",
+                "Playwright E2E tests passing",
+                "Performance requirements met (<1.5s, <200ms)"
+            ]
+        })
+        
+        # Phase 3: Testing & Quality
+        phases.append({
+            "phase": "Testing & Quality",
+            "duration_weeks": 2,
+            "deliverables": [
+                "Comprehensive test suite",
+                "Performance optimization",
+                "Security testing and hardening",
+                "Accessibility compliance"
+            ],
+            "quality_gates": [
+                "Zero tolerance error policy enforced",
+                "Security scan passed",
+                "Lighthouse score >90",
+                "WCAG compliance verified"
+            ]
+        })
+        
+        # Phase 4: Deployment & Monitoring
+        phases.append({
+            "phase": "Deployment & Monitoring",
+            "duration_weeks": 1,
+            "deliverables": [
+                "Production deployment",
+                "Monitoring and alerting setup",
+                "Documentation completion",
+                "User acceptance testing"
+            ],
+            "quality_gates": [
+                "Production deployment successful",
+                "Monitoring operational",
+                "User acceptance criteria met"
+            ]
+        })
+        
+        return {
+            "phases": phases,
+            "total_duration_weeks": sum(phase["duration_weeks"] for phase in phases),
+            "success_criteria": self._generate_success_criteria(prd_sections),
+            "risk_mitigation": [
+                "Regular quality gate reviews",
+                "Continuous integration and testing",
+                "Stakeholder communication and feedback loops"
+            ]
+        }
+    
+    def _generate_success_criteria(self, prd_sections: List[Dict]) -> List[str]:
+        """Generate measurable success criteria"""
+        
+        return [
+            "All functional requirements implemented and tested",
+            "Performance targets met (page load <1.5s, API <200ms)",
+            "Test coverage >90% with all tests passing",
+            "Zero TypeScript/ESLint errors in production code",
+            "Lighthouse score >90",
+            "Security requirements satisfied",
+            "User acceptance criteria met",
+            "Documentation complete and up-to-date"
+        ]
+    
+    async def _create_test_automation_plan(self, test_scenarios: Dict, project_type: str) -> Dict:
+        """Create comprehensive test automation plan"""
+        
+        return {
+            "unit_tests": {
+                "framework": "vitest" if project_type.startswith("react") else "pytest",
+                "coverage_target": 95,
+                "automation_level": "100%"
+            },
+            "integration_tests": {
+                "framework": "vitest" if project_type.startswith("react") else "pytest",
+                "coverage_target": 85,
+                "automation_level": "90%"
+            },
+            "e2e_tests": {
+                "framework": "playwright",
+                "coverage_target": "critical_paths",
+                "automation_level": "80%",
+                "commands": [
+                    "mcp_playwright:runTests()",
+                    "mcp_playwright:runTests(grep=\"@smoke\")",
+                    "mcp_playwright:runTests(grep=\"@regression\")"
+                ]
+            },
+            "performance_tests": {
+                "framework": "lighthouse + k6",
+                "targets": {
+                    "page_load": "1.5s",
+                    "api_response": "200ms",
+                    "lighthouse_score": "90+"
+                },
+                "automation_level": "100%"
+            },
+            "security_tests": {
+                "framework": "semgrep + bandit",
+                "automation_level": "100%",
+                "gates": ["no_secrets", "input_validation", "auth_checks"]
+            }
+        }
+    
+    def _generate_coverage_requirements(self, user_story: Dict, project_type: str) -> Dict:
+        """Generate coverage requirements based on project standards"""
+        
+        return {
+            "unit_test_coverage": {
+                "minimum": 90,
+                "target": 95,
+                "critical_paths": 100
+            },
+            "integration_test_coverage": {
+                "minimum": 80,
+                "target": 90,
+                "api_endpoints": 100
+            },
+            "e2e_test_coverage": {
+                "critical_user_flows": 100,
+                "happy_path": 100,
+                "error_scenarios": 80
+            },
+            "performance_coverage": {
+                "page_load_budget": "1.5s",
+                "api_response_budget": "200ms",
+                "lighthouse_minimum": 90
+            },
+            "security_coverage": {
+                "input_validation": 100,
+                "authentication": 100,
+                "authorization": 100
+            }
+        }
+    
+    def _generate_playwright_commands(self, e2e_scenarios: List[Dict]) -> List[str]:
+        """Generate specific Playwright commands for E2E scenarios"""
+        
+        commands = [
+            "# Run all E2E tests",
+            "mcp_playwright:runTests()",
+            "",
+            "# Run smoke tests",
+            "mcp_playwright:runTests(grep=\"@smoke\")",
+            "",
+            "# Run with UI for debugging",
+            "mcp_playwright:runTests(ui=true)",
+            "",
+            "# Run specific test files"
+        ]
+        
+        for scenario in e2e_scenarios:
+            test_name = scenario.get("description", "").lower().replace(" ", "-")
+            commands.append(f"mcp_playwright:runTests(file=\"tests/e2e/{test_name}.spec.ts\")")
+        
+        commands.extend([
+            "",
+            "# Run responsive tests",
+            "mcp_playwright:runTests(grep=\"@responsive\")",
+            "",
+            "# Run accessibility tests", 
+            "mcp_playwright:runTests(grep=\"@a11y\")"
+        ])
+        
+        return commands
+    
+    def _generate_quality_gates(self, project_type: str) -> Dict:
+        """Generate quality gates based on ZERO TOLERANCE policy"""
+        
+        return {
+            "code_quality": {
+                "typescript_errors": 0,
+                "eslint_errors": 0,
+                "eslint_warnings": 0,
+                "build_errors": 0,
+                "console_logs": 0
+            },
+            "testing": {
+                "unit_test_failures": 0,
+                "integration_test_failures": 0,
+                "e2e_test_failures": 0,
+                "coverage_minimum": 90
+            },
+            "performance": {
+                "page_load_max": "1.5s",
+                "api_response_max": "200ms",
+                "lighthouse_minimum": 90
+            },
+            "security": {
+                "critical_vulnerabilities": 0,
+                "high_vulnerabilities": 0,
+                "secrets_detected": 0
+            },
+            "compliance": {
+                "wcag_violations": 0,
+                "accessibility_errors": 0
+            }
+        }
+    
+    def _generate_implementation_steps(self, story_data: Dict, project_type: str) -> List[str]:
+        """Generate concrete next implementation steps"""
+        
+        steps = [
+            "1. Set up development environment and dependencies",
+            "2. Create TypeScript interfaces and data models",
+            "3. Implement core functionality with unit tests",
+            "4. Add integration tests for API endpoints",
+            "5. Create Playwright E2E tests for user flows",
+            "6. Implement error handling and validation",
+            "7. Add performance monitoring and optimization",
+            "8. Conduct security review and testing",
+            "9. Verify accessibility compliance",
+            "10. Deploy to staging and run full test suite",
+            "11. Conduct user acceptance testing",
+            "12. Deploy to production with monitoring"
+        ]
+        
+        # Add project-type specific steps
+        if project_type == "react_typescript":
+            steps.insert(2, "2.5. Create React components with proper TypeScript interfaces")
+        elif project_type == "firebase_fullstack":
+            steps.insert(3, "3.5. Set up Firebase Firestore rules and security")
+        
+        return steps
